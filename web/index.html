@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rock it Climbing</title>
+  <style>
+    :root { font-family: Inter, "Microsoft YaHei", system-ui, sans-serif; color: #e9eef4; background: #0b1219; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(circle at 80% -10%, #203c48 0, transparent 32%), #0b1219; }
+    header { padding: 28px clamp(20px, 4vw, 64px); background: linear-gradient(120deg, #132633, #101923 70%); border-bottom: 1px solid #344852; }
+    header::before { content: 'BETA · CLIMB STUDIO'; display: block; color: #6fd4dc; font-size: 11px; font-weight: 800; letter-spacing: .22em; margin-bottom: 9px; }
+    h1 { margin: 0 0 7px; font-size: clamp(26px, 3vw, 38px); letter-spacing: -.03em; }
+    h2 { margin: 0 0 18px; font-size: 20px; }
+    p { line-height: 1.6; }
+    .muted { color: #aebfcb; margin: 0; }
+    main { max-width: 1320px; margin: auto; padding: 28px 22px 70px; }
+    section { background: #15212b; border: 1px solid #2b3e4a; border-radius: 18px; padding: 22px; box-shadow: 0 16px 50px #02080c38; }
+    .controls { display: flex; flex-direction: column; gap: 18px; align-self: start; position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow: auto; }
+    label { display: block; font-size: 14px; color: #dce7ed; }
+    input[type=file], input[type=range] { width: 100%; margin-top: 7px; }
+    input[type=file] { color: #aebfcb; }
+    .row { display: flex; gap: 12px; align-items: center; }
+    .row > * { flex: 1; }
+    button, .download { border: 0; border-radius: 10px; background: #ffc272; color: #151b20; font: inherit; font-weight: 700; padding: 12px 16px; cursor: pointer; text-align: center; text-decoration: none; transition: background .16s, transform .16s; }
+    button:active { transform: translateY(1px); }
+    button:hover, .download:hover { background: #ffc878; }
+    button.secondary { background: #334552; color: #e9eef4; }
+    button.secondary:hover { background: #425968; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .checkboxes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .checkboxes label { display: flex; align-items: center; gap: 7px; }
+    input[type=checkbox] { accent-color: #f2aa4c; width: 17px; height: 17px; }
+    .workspace { min-height: 520px; background: transparent; border: 0; box-shadow: none; padding: 0; }
+    .hidden { display: none !important; }
+    .upload-stage { min-height: min(620px, 68vh); display: grid; place-items: stretch; padding: 0; background: transparent; border: 0; box-shadow: none; }
+    .upload-card { min-height: 440px; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 48px 24px; text-align: center; cursor: pointer; border: 2px dashed #45616f; border-radius: 24px; background: linear-gradient(145deg,#152733cc,#101a23e8); transition: border-color .18s, background .18s, transform .18s; }
+    .upload-card:hover, .upload-card.dragover { border-color: #ffc272; background: linear-gradient(145deg,#18313ecc,#12232ee8); transform: translateY(-2px); }
+    .upload-icon { width: 76px; height: 76px; display: grid; place-items: center; margin-bottom: 8px; border-radius: 24px; background: #ffc272; color: #17212a; font-size: 38px; font-weight: 300; }
+    .upload-card strong { font-size: clamp(24px,3vw,36px); letter-spacing: -.03em; }
+    .upload-card small { color: #9fb2bf; font-size: 14px; }
+    .upload-card.loading { pointer-events: none; opacity: .75; }
+    .status-bar { width: fit-content; max-width: 100%; margin: 0 auto 18px; padding: 10px 15px; border: 1px solid #31505d; border-radius: 999px; background: #10212a; text-align: center; }
+    .status-bar:empty { display: none; }
+    .annotation-heading { display: flex; justify-content: space-between; align-items: start; gap: 18px; margin-bottom: 18px; }
+    .annotation-heading h2 { margin-bottom: 6px; }
+    .step-label { color: #6fd4dc; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .annotation-layout { display: grid; grid-template-columns: minmax(0,1fr) 260px; gap: 20px; align-items: start; }
+    .canvas-wrap { max-width: 900px; margin: 0 auto; }
+    .annotation-tools { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid #304653; border-radius: 14px; background: #101b24; }
+    .annotation-tools input[type=number] { width: 100%; margin-top: 6px; padding: 10px; color: #edf7fa; background: #0d1922; border: 1px solid #49616d; border-radius: 8px; }
+    .annotation-tools .holds { max-height: 150px; overflow: auto; margin: 0; }
+    .annotation-tools #renderButton { margin-top: 4px; }
+    canvas { width: 100%; height: auto; display: block; cursor: crosshair; border-radius: 10px; background: #0f161c; }
+    .hint { color: #aebfcb; font-size: 14px; margin: 10px 0; }
+    .holds { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
+    .hold-chip { background: #344652; border-radius: 20px; padding: 5px 11px; font-size: 13px; }
+    .result-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 270px); gap: 18px; align-items: start; }
+    video, .result-grid img { width: 100%; max-height: 70vh; object-fit: contain; background: #091118; border-radius: 11px; }
+    .result-grid img { max-height: 360px; }
+    .download { display: inline-block; margin: 10px 7px 0 0; padding: 9px 12px; font-size: 13px; }
+    .events { margin-top: 20px; border-top: 1px solid #304653; padding-top: 20px; }
+    .event { padding: 8px 12px; border-bottom: 1px solid #354550; color: #dce7ed; font-size: 14px; }
+    .event { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .event button { padding: 5px 9px; font-size: 12px; background: #544049; color: #fff; }
+    .manual-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 14px; }
+    .manual-form label { flex: 1 1 100px; }
+    .manual-form input, .manual-form select { width: 100%; background: #101a22; color: #e9eef4; border: 1px solid #4a6070; border-radius: 7px; padding: 8px; margin-top: 4px; }
+    .move-timeline { display: flex; gap: 4px; min-height: 76px; margin: 14px 0; overflow-x: auto; }
+    .move-block { flex-grow: 1; flex-shrink: 0; min-width: 92px; padding: 10px; background: #344d5e; color: #fff; border: 2px solid transparent; border-radius: 9px; text-align: left; font-size: 13px; }
+    .move-block.selected { border-color: #ffbe00; background: #4d6070; }
+    .move-block small { display: block; margin-top: 5px; color: #d8e3eb; font-weight: 400; }
+    .move-editor { padding: 14px; background: #13202a; border: 1px solid #405562; border-radius: 10px; }
+    .move-editor .row { flex-wrap: wrap; margin-top: 10px; }
+    .move-editor .row > * { flex: 1 1 130px; }
+    .move-editor input, .move-editor select, .move-editor textarea { width: 100%; background: #101a22; color: #e9eef4; border: 1px solid #4a6070; border-radius: 7px; padding: 8px; margin-top: 5px; }
+    .move-editor input[type=range] { padding: 0; }
+    .status { min-height: 25px; color: #a9d8dc; font-size: 14px; }
+    .error { color: #ff9a94; }
+    #results, #annotation { background: #15212b; border: 1px solid #2b3e4a; border-radius: 18px; padding: 22px; }
+    .sample-meta { padding: 8px 0 0; color: #9fb2bf; font-size: 12px; }
+    .sample-meta summary { cursor: pointer; }
+    .sample-meta p { margin: 6px 0 0; word-break: break-word; }
+    .workspace-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; padding: 6px; margin-bottom: 18px; background: #0d171f; border: 1px solid #2c414d; border-radius: 13px; }
+    .workspace-tab { background: transparent; color: #aebfcb; padding: 11px 8px; }
+    .workspace-tab:hover { background: #20313d; }
+    .workspace-tab.active { color: #12202a; background: #ffc272; }
+    .workspace-page { display: none; }
+    .workspace-page.active { display: block; }
+    .page-heading { display: flex; align-items: start; justify-content: space-between; gap: 18px; margin-bottom: 16px; }
+    .page-heading h2, .page-heading p { margin-bottom: 0; }
+    .editor-shell { padding: 16px; background: #0d171f; border: 1px solid #304653; border-radius: 14px; }
+    .timeline-ruler { position: relative; height: 27px; margin-top: 18px; color: #8197a5; font-size: 11px; border-bottom: 1px solid #3b5260; }
+    .ruler-mark { position: absolute; bottom: 5px; transform: translateX(-50%); }
+    .ruler-mark::after { content: ''; position: absolute; left: 50%; top: 16px; width: 1px; height: 5px; background: #607785; }
+    .clip-timeline { position: relative; display: flex; gap: 3px; min-height: 92px; padding: 12px 0; user-select: none; touch-action: none; }
+    .clip-block { position: relative; flex: 0 0 auto; min-width: 38px; overflow: hidden; background: linear-gradient(135deg,#21495b,#2c6c7c); color: #f4fbff; text-align: left; padding: 13px 14px; border: 2px solid #397488; border-radius: 5px; cursor: grab; }
+    .clip-block:active { cursor: grabbing; }
+    .clip-block.selected { border-color: #ffc272; background: linear-gradient(135deg,#28586b,#358397); }
+    .clip-block.dragging { opacity: .45; }
+    .clip-block small { display: block; margin-top: 5px; font-weight: 400; color: #d3e8ef; white-space: nowrap; }
+    .trim-handle { position: absolute; z-index: 4; top: 0; bottom: 0; width: 12px; background: #ffc272; cursor: ew-resize; }
+    .trim-handle::after { content: ''; position: absolute; top: 31px; left: 4px; width: 3px; height: 20px; border-radius: 2px; background: #503719; }
+    .trim-handle.left { left: 0; }
+    .trim-handle.right { right: 0; }
+    .playhead { position: absolute; z-index: 8; top: 2px; bottom: 2px; left: 0; width: 2px; background: #f8fbff; pointer-events: none; box-shadow: 0 0 0 1px #13202a; }
+    .playhead::before { content: ''; position: absolute; top: -5px; left: -5px; width: 12px; height: 9px; background: #f8fbff; clip-path: polygon(0 0,100% 0,50% 100%); }
+    .timeline-help { display: flex; justify-content: space-between; gap: 12px; color: #91a6b3; font-size: 12px; }
+    .clip-controls { display: flex; flex-wrap: wrap; gap: 9px; align-items: end; }
+    .clip-controls label { flex: 1 1 130px; }
+    .clip-controls input { width: 100%; margin-top: 5px; padding: 9px; color: #edf7fa; background: #0d1922; border: 1px solid #49616d; border-radius: 8px; }
+    .clip-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .clip-actions button { flex: 1 1 130px; }
+    .edit-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .65fr); gap: 16px; align-items: start; }
+    .edit-preview video { max-height: 340px; }
+    .edit-output { margin-top: 14px; padding: 16px; background: #102b32; border: 1px solid #327988; border-radius: 12px; }
+    input[type=range] { accent-color: #71d5dc; }
+    @media (max-width: 850px) { .annotation-layout { grid-template-columns: 1fr; } .annotation-tools { position: static; } }
+    @media (max-width: 700px) { .result-grid, .edit-preview { grid-template-columns: 1fr; } main { padding: 14px; } section, #results, #annotation { padding: 16px; } .upload-stage { padding: 0; } .upload-card { min-height: 360px; } .workspace-tab { font-size: 12px; padding: 10px 4px; } .page-heading, .annotation-heading { display: block; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Rock it Climbing</h1>
+    <p class="muted">From climbing videos to action review, then edited into shareable final clips</p>
+  </header>
+  <main>
+    <section id="uploadStage" class="upload-stage">
+      <label id="uploadCard" class="upload-card" for="videoFile">
+        <input id="videoFile" class="hidden" type="file" accept="video/mp4,video/quicktime,.m4v">
+        <span class="upload-icon">＋</span>
+        <strong>点击上传视频</strong>
+        <small>支持 MP4 / MOV / M4V</small>
+        <small>请使用固定机位拍摄的攀岩视频</small>
+      </label>
+    </section>
+    <div id="status" class="status status-bar" role="status"></div>
+    <section class="workspace">
+      <div id="annotation" class="hidden">
+        <div class="annotation-heading"><div><span class="step-label">Step 2 · 岩点标注</span><h2 id="annotationSummary">点击画面标注岩点</h2><p class="hint">点击岩点内部并避开螺丝孔和强反光，系统会根据颜色和边缘识别不规则轮廓。</p></div><button id="changeVideoButton" class="secondary">更换视频</button></div>
+        <div class="annotation-layout">
+          <div class="canvas-wrap"><canvas id="holdCanvas"></canvas></div>
+          <aside class="annotation-tools">
+            <div><label>从第几秒开始分析<input id="analysisStart" type="number" min="0" step="0.1" value="0"></label><button id="applyStartButton" class="secondary" style="width:100%;margin-top:8px">应用开始时间</button></div>
+            <label>岩点识别范围 <span id="radiusValue">70</span> px<input id="radius" type="range" min="20" max="220" value="70"></label>
+            <label>颜色容差 <span id="toleranceValue">30</span><input id="colorTolerance" type="range" min="8" max="80" value="30"></label>
+            <label><input id="extendLastHold" type="checkbox" disabled> 补选最后一个岩点</label>
+            <p class="hint">岩点被手挡住时勾选，再点击露出的另一部分；系统会合并区域，只保留最外层轮廓。</p>
+            <div class="row"><button id="undoButton" class="secondary" disabled>撤销</button><button id="clearButton" class="secondary" disabled>清空</button></div>
+            <div id="holdList" class="holds"></div>
+            <div><p class="hint">显示运动轨迹</p><div class="checkboxes">
+              <label><input class="track" type="checkbox" value="body" checked>躯干</label>
+              <label><input class="track" type="checkbox" value="left_hand">左手</label>
+              <label><input class="track" type="checkbox" value="right_hand">右手</label>
+              <label><input class="track" type="checkbox" value="left_foot">左脚</label>
+              <label><input class="track" type="checkbox" value="right_foot">右脚</label>
+            </div></div>
+            <button id="renderButton" disabled>生成视频</button>
+          </aside>
+        </div>
+      </div>
+      <div id="results" class="hidden">
+        <nav class="workspace-nav" aria-label="分析工作台">
+          <button class="workspace-tab active" data-page="reviewPage">1 · 动作复盘</button>
+          <button class="workspace-tab" data-page="editPage">2 · 剪辑成片</button>
+          <button class="workspace-tab" data-page="contactPage">3 · 接触校正</button>
+        </nav>
+        <div id="reviewPage" class="workspace-page active">
+        <div class="page-heading"><div><h2>动作复盘</h2><p class="hint">查看系统自动拆出的 Move 和线路。</p></div></div>
+        <div class="result-grid">
+          <div><video id="resultVideo" controls playsinline></video><a id="videoDownload" class="download" download="annotated.mp4">下载完整标注版</a></div>
+          <div><img id="resultMap" alt="岩点和接触线路图"><a id="mapDownload" class="download" download="contact_map.png">下载线路图</a></div>
+        </div>
+        <div class="events">
+          <h2>Move 序列</h2>
+          <p class="hint">系统根据岩点接触变化自动切分。点击色块回放对应片段；识别不准时再调整边界或目标岩点。</p>
+          <div id="moveTimeline" class="move-timeline"></div>
+          <div id="moveEditor" class="move-editor hidden">
+            <strong id="moveTitle"></strong>
+            <div class="row">
+              <label>主导肢体<select id="moveLimb"><option value="">未知</option><option value="left_hand">左手</option><option value="right_hand">右手</option><option value="left_foot">左脚</option><option value="right_foot">右脚</option></select></label>
+              <label>目标岩点<select id="moveHold"></select></label>
+            </div>
+            <div id="boundaryControls">
+              <label>本段结束 / 下一段开始：<span id="boundaryValue"></span> 秒<input id="moveBoundary" type="range" step="0.1"></label>
+              <label>精确时间（秒）<input id="boundaryNumber" type="number" min="0" step="0.1"></label>
+            </div>
+            <div class="row">
+              <button id="playMove" class="secondary">回放本段</button>
+              <button id="splitMove" class="secondary">在播放位置拆分</button>
+              <button id="mergeMove" class="secondary">与下一段合并</button>
+              <button id="saveMoves">保存并更新视频</button>
+            </div>
+            <p id="moveContactSummary" class="hint"></p>
+          </div>
+          <a id="movesDownload" class="download" download="moves.json">下载 move JSON</a>
+        </div>
+        </div>
+        <div id="editPage" class="workspace-page">
+          <div class="page-heading"><div><h2>剪辑成片</h2><p class="hint">拖动片段两端的黄色把手裁切；拖动片段可调整顺序；点击时间轴可定位画面。</p></div></div>
+          <div class="edit-preview"><video id="editPreview" controls playsinline></video><div><strong>保留片段</strong><p class="hint">把失误和等待切开后删除，剩下的片段会从左到右拼成成片。</p><button id="previewSequence" class="secondary">连续预览成片</button><p id="editDuration" class="hint"></p></div></div>
+          <div class="editor-shell">
+            <div id="timelineRuler" class="timeline-ruler"></div>
+            <div id="clipTimeline" class="clip-timeline"><div id="editPlayhead" class="playhead"></div></div>
+            <div class="timeline-help"><span>拖黄色边缘裁切</span><span>拖蓝色片段排序</span></div>
+          </div>
+          <details class="sample-meta"><summary>精确输入时间</summary><div class="clip-controls"><label>片段开始（秒）<input id="clipStart" type="number" min="0" step="0.1"></label><label>片段结束（秒）<input id="clipEnd" type="number" min="0.2" step="0.1"></label></div></details>
+          <div class="clip-actions"><button id="setClipIn" class="secondary">当前画面设为片头</button><button id="setClipOut" class="secondary">当前画面设为片尾</button><button id="previewClip" class="secondary">预览本段</button><button id="splitClip" class="secondary">在播放位置分割</button><button id="deleteClip" class="secondary">删除本段</button><button id="moveClipLeft" class="secondary">前移</button><button id="moveClipRight" class="secondary">后移</button></div>
+          <button id="exportEdit">导出剪辑成片</button>
+          <div id="editOutput" class="edit-output hidden"><p>成片已生成</p><video id="editOutputVideo" controls playsinline></video><div><a id="editDownload" class="download" download="climbing_edit.mp4">下载成片 MP4</a><a id="editJsonDownload" class="download" download="edit.json">下载剪辑方案</a></div></div>
+        </div>
+        <div id="contactPage" class="workspace-page">
+          <div class="page-heading"><div><h2>接触候选 · 可人工修正</h2><p class="hint">检查自动判断的手脚接触，删除误判或补录遗漏。</p></div><button id="editHoldsButton" class="secondary">重新标注岩点</button></div>
+          <div id="eventList"></div>
+          <div class="manual-form">
+            <label>岩点<select id="manualHold"></select></label>
+            <label>肢体<select id="manualLimb"><option value="left_hand">左手</option><option value="right_hand">右手</option><option value="left_foot">左脚</option><option value="right_foot">右脚</option></select></label>
+            <label>开始（秒）<input id="manualStart" type="number" min="0" step="0.1" value="0"></label>
+            <label>结束（秒）<input id="manualEnd" type="number" min="0.1" step="0.1" value="1"></label>
+            <button id="addEventButton" class="secondary">补录接触</button>
+          </div>
+          <button id="applyButton" class="secondary" style="margin-top:12px">应用修正并重绘</button>
+          <div><a id="contactsDownload" class="download" download="contacts.json">下载接触 JSON</a><a id="holdsDownload" class="download" download="holds.json">下载岩点 JSON</a></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    let jobId = null, holds = [], sourceImage = new Image(), editableEvents = null, editableMoves = [], selectedMove = 0, playUntil = null, durationMs = 0;
+    let uploadedFile = null, editSegments = [], selectedClip = 0, previewUntil = null, sequenceIndex = null, movesDirty = false;
+    const canvas = $('holdCanvas'), context = canvas.getContext('2d');
+    const colors = {body:'#ffbe00',left_hand:'#1ea0f0',right_hand:'#ff5050',left_foot:'#5adc5a',right_foot:'#c85ac8'};
+    function showWorkspacePage(pageId) {
+      document.querySelectorAll('.workspace-page').forEach(page=>page.classList.toggle('active',page.id===pageId));
+      document.querySelectorAll('.workspace-tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.page===pageId));
+      if(pageId==='editPage') requestAnimationFrame(showClips);
+    }
+    document.querySelectorAll('.workspace-tab').forEach(tab=>tab.onclick=()=>showWorkspacePage(tab.dataset.page));
+    function setStatus(message, error=false) { $('status').textContent=message; $('status').classList.toggle('error', error); }
+    function busy(value) { $('videoFile').disabled=value; $('uploadCard').classList.toggle('loading',value); $('renderButton').disabled=value || !jobId; $('applyStartButton').disabled=value || !uploadedFile; }
+    function redraw() {
+      if (!sourceImage.complete || !sourceImage.naturalWidth) return;
+      canvas.width=sourceImage.naturalWidth; canvas.height=sourceImage.naturalHeight;
+      context.drawImage(sourceImage,0,0);
+      holds.forEach((hold,index)=>{
+        context.beginPath();
+        if(hold.polygon?.length){context.moveTo(hold.polygon[0][0],hold.polygon[0][1]);hold.polygon.slice(1).forEach(point=>context.lineTo(point[0],point[1]));context.closePath();}
+        else context.arc(hold.x,hold.y,hold.radius,0,2*Math.PI);
+        context.strokeStyle='#ffbe00'; context.lineWidth=3; context.stroke();
+        context.fillStyle='#fff'; context.font='bold 18px sans-serif'; context.fillText(`H${String(index+1).padStart(2,'0')}`,hold.x+hold.radius+5,hold.y);
+      });
+      $('holdList').innerHTML=holds.map((h,i)=>`<span class="hold-chip">H${String(i+1).padStart(2,'0')} · ${h.polygon?'轮廓':'圆形'}</span>`).join('');
+      $('annotationSummary').textContent=holds.length ? `已标注 ${holds.length} 个岩点` : '点击画面标注岩点';
+      $('undoButton').disabled=holds.length===0; $('clearButton').disabled=holds.length===0;
+      $('extendLastHold').disabled=holds.length===0;
+      if(!holds.length)$('extendLastHold').checked=false;
+    }
+    canvas.addEventListener('click',async event=>{
+      if (!jobId) return;
+      const rect=canvas.getBoundingClientRect();
+      const x=Math.round((event.clientX-rect.left)*canvas.width/rect.width);
+      const y=Math.round((event.clientY-rect.top)*canvas.height/rect.height);
+      canvas.style.cursor='wait';setStatus('正在识别岩点的不规则轮廓…');
+      try{
+        const extending=$('extendLastHold').checked&&holds.length>0;
+        const payload={x,y,search_radius:Number($('radius').value),tolerance:Number($('colorTolerance').value)};
+        if(extending)payload.merge_with=holds[holds.length-1];
+        const response=await fetch(`/api/segment-hold/${jobId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||'岩点轮廓识别失败');
+        if(extending)holds[holds.length-1]=data.hold;else holds.push(data.hold);
+        editableEvents=null;redraw();setStatus(extending?`已补全 H${String(holds.length).padStart(2,'0')}，并合并为一个外轮廓。`:`已识别 H${String(holds.length).padStart(2,'0')} 的不规则轮廓。`);
+      }catch(error){setStatus(`${error.message}。可调整识别范围或颜色容差后重试。`,true);}
+      finally{canvas.style.cursor='crosshair';}
+    });
+    $('undoButton').onclick=()=>{holds.pop();editableEvents=null;redraw();};
+    $('clearButton').onclick=()=>{holds=[];editableEvents=null;redraw();};
+    $('radius').oninput=()=>$('radiusValue').textContent=$('radius').value;
+    $('colorTolerance').oninput=()=>$('toleranceValue').textContent=$('colorTolerance').value;
+    async function analyzeUpload(file,startSeconds=0) {
+      if(!file)return;
+      if(!/\.(mp4|mov|m4v)$/i.test(file.name)){setStatus('请选择 MP4、MOV 或 M4V 视频。',true);$('videoFile').value='';return;}
+      uploadedFile=file;
+      busy(true); setStatus('正在分析视频，提取人体关键点…');
+      try {
+        const form=new FormData();form.append('video',file);
+        form.append('fps','12');form.append('max_seconds','120');form.append('start_seconds',String(startSeconds));form.append('roi_right','1');
+        const response=await fetch('/api/analyze',{method:'POST',body:form}); const data=await response.json();
+        if (!response.ok) throw new Error(data.error || '分析失败');
+        jobId=data.job_id; holds=[]; editableEvents=null; editableMoves=[]; selectedMove=0; durationMs=data.duration_ms;$('uploadStage').classList.add('hidden');$('results').classList.add('hidden');$('annotation').classList.remove('hidden');
+        sourceImage=new Image(); sourceImage.onload=redraw; sourceImage.src=data.image+'?t='+Date.now();
+        $('analysisStart').value=Number(startSeconds).toFixed(1);setStatus(`已从第 ${Number(startSeconds).toFixed(1)} 秒开始分析：${data.frames_with_pose}/${data.frames} 帧识别到姿态。请点击画面标注岩点。`);
+      } catch(error) { $('videoFile').value='';setStatus(error.message,true); }
+      finally { busy(false); }
+    }
+    $('videoFile').onchange=()=>{uploadedFile=$('videoFile').files[0]||null;$('analysisStart').value='0';analyzeUpload(uploadedFile,0);};
+    $('uploadCard').ondragover=event=>{event.preventDefault();$('uploadCard').classList.add('dragover');};
+    $('uploadCard').ondragleave=()=>$('uploadCard').classList.remove('dragover');
+    $('uploadCard').ondrop=event=>{event.preventDefault();$('uploadCard').classList.remove('dragover');uploadedFile=event.dataTransfer.files[0]||null;$('analysisStart').value='0';analyzeUpload(uploadedFile,0);};
+    $('applyStartButton').onclick=()=>{const seconds=Number($('analysisStart').value);if(!Number.isFinite(seconds)||seconds<0){setStatus('请输入不小于 0 的开始时间。',true);return;}analyzeUpload(uploadedFile,seconds);};
+    function resetToUpload(){jobId=null;holds=[];uploadedFile=null;$('videoFile').value='';$('analysisStart').value='0';$('annotation').classList.add('hidden');$('results').classList.add('hidden');$('uploadStage').classList.remove('hidden');setStatus('');}
+    $('changeVideoButton').onclick=resetToUpload;
+    $('editHoldsButton').onclick=()=>{$('results').classList.add('hidden');$('annotation').classList.remove('hidden');setStatus('可以继续增删岩点，完成后重新生成视频。');};
+    const limbNames={'left_hand':'左手','right_hand':'右手','left_foot':'左脚','right_foot':'右脚'};
+    function markMovesDirty(){movesDirty=true;$('editOutput').classList.add('hidden');}
+    function showMoves() {
+      $('moveTimeline').innerHTML=editableMoves.map((m,i)=>`<button class="move-block ${i===selectedMove?'selected':''}" data-index="${i}" style="flex-grow:${Math.max(1,m.end_ms-m.start_ms)}"><b>M${String(i+1).padStart(2,'0')}</b><small>${(m.start_ms/1000).toFixed(1)}–${(m.end_ms/1000).toFixed(1)} 秒 · ${m.target_hold_id||'岩点待定'}</small></button>`).join('');
+      document.querySelectorAll('.move-block').forEach((el,i)=>{
+        el.onclick=()=>{selectedMove=Number(el.dataset.index); showMoves(); playSelectedMove();};
+      });
+      $('moveEditor').classList.toggle('hidden',!editableMoves.length);
+      if (!editableMoves.length) return;
+      const m=editableMoves[selectedMove], next=editableMoves[selectedMove+1];
+      $('moveTitle').textContent=`M${String(selectedMove+1).padStart(2,'0')} · ${(m.start_ms/1000).toFixed(2)}–${(m.end_ms/1000).toFixed(2)} 秒`;
+      $('moveLimb').value=m.limb||'';
+      $('moveHold').innerHTML='<option value="">未知 / 未标注</option>'+holds.map((_,i)=>`<option value="H${String(i+1).padStart(2,'0')}">H${String(i+1).padStart(2,'0')}</option>`).join('');
+      $('moveHold').value=m.target_hold_id||'';
+      $('boundaryControls').classList.toggle('hidden',!next);
+      if (next) {
+        $('moveBoundary').min=((m.start_ms+100)/1000).toFixed(1); $('moveBoundary').max=((next.end_ms-100)/1000).toFixed(1);
+        $('moveBoundary').value=(m.end_ms/1000).toFixed(1); $('boundaryNumber').value=(m.end_ms/1000).toFixed(2);
+        $('boundaryNumber').min=$('moveBoundary').min; $('boundaryNumber').max=$('moveBoundary').max;
+        $('boundaryValue').textContent=(m.end_ms/1000).toFixed(2);
+      }
+      $('mergeMove').disabled=!next;
+      $('splitMove').disabled=m.end_ms-m.start_ms<300;
+      const involved=(editableEvents||[]).filter(e=>e.start_ms<m.end_ms&&e.end_ms>m.start_ms);
+      $('moveContactSummary').textContent=involved.length ? '本段接触：'+involved.map(e=>`${limbNames[e.limb]} → ${e.hold_id}`).join('、') : '本段没有已标注接触；可检查岩点和接触候选。';
+    }
+    function playSelectedMove() {
+      const m=editableMoves[selectedMove], video=$('resultVideo'); if (!m) return;
+      playUntil=m.end_ms/1000; video.currentTime=m.start_ms/1000;
+      video.play().catch(()=>{});
+    }
+    $('resultVideo').addEventListener('timeupdate',()=>{if(playUntil!==null&&$('resultVideo').currentTime>=playUntil-0.04){$('resultVideo').pause();playUntil=null;}});
+    $('playMove').onclick=playSelectedMove;
+    $('moveLimb').onchange=()=>{editableMoves[selectedMove].limb=$('moveLimb').value||null;markMovesDirty();showMoves();};
+    $('moveHold').onchange=()=>{editableMoves[selectedMove].target_hold_id=$('moveHold').value||null;markMovesDirty();showMoves();};
+    function setBoundary(seconds) {
+      const m=editableMoves[selectedMove], next=editableMoves[selectedMove+1]; if (!next) return;
+      const ms=Math.round(Number(seconds)*1000);
+      if (!Number.isFinite(ms)||ms<m.start_ms+100||ms>next.end_ms-100) {setStatus('边界超出相邻两段的有效范围。',true);showMoves();return;}
+      m.end_ms=ms;next.start_ms=ms;markMovesDirty();showMoves();
+    }
+    $('moveBoundary').oninput=()=>{$('boundaryValue').textContent=Number($('moveBoundary').value).toFixed(2);$('boundaryNumber').value=$('moveBoundary').value;};
+    $('moveBoundary').onchange=()=>setBoundary($('moveBoundary').value);
+    $('boundaryNumber').onchange=()=>setBoundary($('boundaryNumber').value);
+    $('splitMove').onclick=()=>{
+      const m=editableMoves[selectedMove], current=Math.round($('resultVideo').currentTime*1000);
+      const split=current>m.start_ms+100&&current<m.end_ms-100?current:Math.round((m.start_ms+m.end_ms)/200)*100;
+      if (split<=m.start_ms+100||split>=m.end_ms-100) return;
+      const second={...m,tags:[...(m.tags||[])],start_ms:split,source:'human_corrected'};
+      m.end_ms=split;m.type='review';m.limb=null;m.target_hold_id=null;m.tags=[];m.note='';m.source='human_corrected';
+      editableMoves.splice(selectedMove+1,0,second);selectedMove++;markMovesDirty();showMoves();
+    };
+    $('mergeMove').onclick=()=>{
+      const m=editableMoves[selectedMove], next=editableMoves[selectedMove+1];if(!next)return;
+      m.end_ms=next.end_ms;m.type=next.type;m.limb=next.limb;m.target_hold_id=next.target_hold_id;m.tags=[];m.note='';m.source='human_corrected';
+      editableMoves.splice(selectedMove+1,1);markMovesDirty();showMoves();
+    };
+    $('saveMoves').onclick=async()=>{
+      $('saveMoves').disabled=true;setStatus('正在更新 Move 序列和视频…');
+      try {
+        const cleanMoves=editableMoves.map(move=>({...move,tags:[],note:''}));
+        const response=await fetch(`/api/moves/${jobId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({moves:cleanMoves})});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||'保存失败');
+        editableMoves=data.moves;const fresh='?t='+Date.now();$('movesDownload').href=data.moves_file+fresh;
+        const video=$('resultVideo'), time=video.currentTime;video.pause();playUntil=null;video.src=data.video+fresh;video.addEventListener('loadedmetadata',()=>{video.currentTime=Math.min(time,video.duration||time);},{once:true});
+        $('editPreview').src=data.video+fresh;$('editOutput').classList.add('hidden');movesDirty=false;
+        $('videoDownload').href=data.video+fresh;showMoves();setStatus(`已更新视频：共 ${editableMoves.length} 段 Move。`);
+      } catch(error) {setStatus(error.message,true);} finally {$('saveMoves').disabled=false;}
+    };
+    const editTotalMs=()=>editSegments.reduce((sum,s)=>sum+s.end_ms-s.start_ms,0);
+    function updatePlayhead() {
+      const line=$('editPlayhead'),video=$('editPreview');if(!line||!editSegments.length)return;
+      const index=sequenceIndex!==null?sequenceIndex:selectedClip,segment=editSegments[index];
+      const before=editSegments.slice(0,index).reduce((sum,s)=>sum+s.end_ms-s.start_ms,0);
+      const local=Math.max(0,Math.min(segment.end_ms-segment.start_ms,video.currentTime*1000-segment.start_ms));
+      line.style.left=`${Math.max(0,Math.min(100,(before+local)/editTotalMs()*100))}%`;
+    }
+    function refreshClipVisuals() {
+      const total=editTotalMs();
+      document.querySelectorAll('.clip-block').forEach((block,i)=>{
+        const segment=editSegments[i];block.style.width=`${(segment.end_ms-segment.start_ms)/total*100}%`;
+        block.querySelector('small').textContent=`${(segment.start_ms/1000).toFixed(1)}–${(segment.end_ms/1000).toFixed(1)} 秒`;
+      });
+      $('editDuration').textContent=`预计成片 ${(total/1000).toFixed(1)} 秒 · ${editSegments.length} 段`;
+      const segment=editSegments[selectedClip];
+      if(segment){$('clipStart').value=(segment.start_ms/1000).toFixed(2);$('clipEnd').value=(segment.end_ms/1000).toFixed(2);}
+      updatePlayhead();
+    }
+    function beginTrim(event,index,edge) {
+      event.preventDefault();event.stopPropagation();selectedClip=index;
+      const segment=editSegments[index],startX=event.clientX,originalStart=segment.start_ms,originalEnd=segment.end_ms;
+      const msPerPixel=editTotalMs()/Math.max(1,$('clipTimeline').getBoundingClientRect().width);
+      const move=moveEvent=>{
+        const delta=Math.round((moveEvent.clientX-startX)*msPerPixel);
+        if(edge==='left')segment.start_ms=Math.max(0,Math.min(originalEnd-200,originalStart+delta));
+        else segment.end_ms=Math.min(durationMs,Math.max(originalStart+200,originalEnd+delta));
+        $('editOutput').classList.add('hidden');refreshClipVisuals();
+      };
+      const end=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);showClips();};
+      window.addEventListener('pointermove',move);window.addEventListener('pointerup',end,{once:true});
+    }
+    function showClips() {
+      const total=editTotalMs()||1,track=$('clipTimeline');
+      track.innerHTML=editSegments.map((segment,i)=>`<div class="clip-block ${i===selectedClip?'selected':''}" draggable="true" data-index="${i}" style="width:${(segment.end_ms-segment.start_ms)/total*100}%"><span class="trim-handle left" draggable="false" data-edge="left"></span><b>片段 ${i+1}</b><small>${(segment.start_ms/1000).toFixed(1)}–${(segment.end_ms/1000).toFixed(1)} 秒</small><span class="trim-handle right" draggable="false" data-edge="right"></span></div>`).join('')+'<div id="editPlayhead" class="playhead"></div>';
+      const seconds=total/1000,marks=Math.min(8,Math.max(2,Math.ceil(seconds/3)));
+      $('timelineRuler').innerHTML=Array.from({length:marks+1},(_,i)=>`<span class="ruler-mark" style="left:${i/marks*100}%">${(seconds*i/marks).toFixed(seconds<10?1:0)}s</span>`).join('');
+      document.querySelectorAll('.clip-block').forEach(block=>{
+        const index=Number(block.dataset.index);
+        block.querySelectorAll('.trim-handle').forEach(handle=>handle.onpointerdown=event=>beginTrim(event,index,handle.dataset.edge));
+        block.onclick=event=>{
+          if(event.target.classList.contains('trim-handle'))return;
+          selectedClip=index;const rect=block.getBoundingClientRect(),ratio=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));
+          const segment=editSegments[index];$('editPreview').currentTime=(segment.start_ms+ratio*(segment.end_ms-segment.start_ms))/1000;showClips();
+        };
+        block.ondragstart=event=>{event.dataTransfer.setData('text/plain',String(index));block.classList.add('dragging');};
+        block.ondragend=()=>block.classList.remove('dragging');
+        block.ondragover=event=>event.preventDefault();
+        block.ondrop=event=>{event.preventDefault();const from=Number(event.dataTransfer.getData('text/plain')),to=index;if(from===to)return;const [item]=editSegments.splice(from,1);editSegments.splice(to,0,item);selectedClip=to;$('editOutput').classList.add('hidden');showClips();};
+      });
+      if (!editSegments.length) return;
+      const segment=editSegments[selectedClip];
+      $('clipStart').value=(segment.start_ms/1000).toFixed(2);$('clipEnd').value=(segment.end_ms/1000).toFixed(2);
+      $('clipStart').max=((segment.end_ms-200)/1000).toFixed(2);$('clipEnd').max=(durationMs/1000).toFixed(2);
+      $('moveClipLeft').disabled=selectedClip===0;$('moveClipRight').disabled=selectedClip===editSegments.length-1;$('deleteClip').disabled=editSegments.length===1;
+      refreshClipVisuals();
+    }
+    function previewClip() {
+      const segment=editSegments[selectedClip], video=$('editPreview');if(!segment)return;
+      sequenceIndex=null;previewUntil=segment.end_ms/1000;video.currentTime=segment.start_ms/1000;video.play().catch(()=>{});
+    }
+    $('previewClip').onclick=previewClip;
+    $('previewSequence').onclick=()=>{
+      if(!editSegments.length)return;sequenceIndex=0;previewUntil=null;
+      const video=$('editPreview');video.currentTime=editSegments[0].start_ms/1000;video.play().catch(()=>{});
+    };
+    $('editPreview').addEventListener('timeupdate',()=>{
+      const video=$('editPreview');
+      if(sequenceIndex!==null){
+        const segment=editSegments[sequenceIndex];if(video.currentTime>=segment.end_ms/1000-0.04){
+          sequenceIndex++;if(sequenceIndex<editSegments.length){selectedClip=sequenceIndex;showClips();video.currentTime=editSegments[sequenceIndex].start_ms/1000;}
+          else {sequenceIndex=null;video.pause();}
+        }
+      }else if(previewUntil!==null&&video.currentTime>=previewUntil-0.04){previewUntil=null;video.pause();}
+      updatePlayhead();
+    });
+    function updateClipBoundaries(){
+      const segment=editSegments[selectedClip],start=Math.round(Number($('clipStart').value)*1000),end=Math.round(Number($('clipEnd').value)*1000);
+      if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>durationMs||end-start<200){setStatus('片段至少保留 0.2 秒，并须位于分析视频内。',true);showClips();return;}
+      segment.start_ms=start;segment.end_ms=end;$('editOutput').classList.add('hidden');showClips();
+    }
+    $('clipStart').onchange=updateClipBoundaries;$('clipEnd').onchange=updateClipBoundaries;
+    $('setClipIn').onclick=()=>{$('clipStart').value=$('editPreview').currentTime.toFixed(2);updateClipBoundaries();};
+    $('setClipOut').onclick=()=>{$('clipEnd').value=$('editPreview').currentTime.toFixed(2);updateClipBoundaries();};
+    $('splitClip').onclick=()=>{
+      const segment=editSegments[selectedClip],current=Math.round($('editPreview').currentTime*1000);
+      const split=current>segment.start_ms+200&&current<segment.end_ms-200?current:Math.round((segment.start_ms+segment.end_ms)/2);
+      if(split-segment.start_ms<200||segment.end_ms-split<200){setStatus('该片段太短，无法继续分割。',true);return;}
+      editSegments.splice(selectedClip+1,0,{start_ms:split,end_ms:segment.end_ms});segment.end_ms=split;
+      selectedClip++;$('editOutput').classList.add('hidden');showClips();
+    };
+    $('deleteClip').onclick=()=>{if(editSegments.length<=1)return;editSegments.splice(selectedClip,1);selectedClip=Math.min(selectedClip,editSegments.length-1);$('editOutput').classList.add('hidden');showClips();};
+    function swapClip(other){const value=editSegments[selectedClip];editSegments[selectedClip]=editSegments[other];editSegments[other]=value;selectedClip=other;$('editOutput').classList.add('hidden');showClips();}
+    $('moveClipLeft').onclick=()=>{if(selectedClip>0)swapClip(selectedClip-1);};
+    $('moveClipRight').onclick=()=>{if(selectedClip<editSegments.length-1)swapClip(selectedClip+1);};
+    $('exportEdit').onclick=async()=>{
+      if(movesDirty){setStatus('请先“保存并更新视频”，再导出剪辑成片。',true);return;}
+      $('exportEdit').disabled=true;setStatus('正在剪辑并导出 MP4，请稍候…');
+      try{
+        const response=await fetch(`/api/edit/${jobId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({segments:editSegments})});
+        const data=await response.json();if(!response.ok)throw new Error(data.error||'导出失败');
+        const fresh='?t='+Date.now();$('editOutputVideo').src=data.video+fresh;$('editDownload').href=data.video+fresh;$('editJsonDownload').href=data.edit_file+fresh;
+        $('editOutput').classList.remove('hidden');setStatus(`成片已生成，长度 ${(data.duration_ms/1000).toFixed(1)} 秒。`);$('editOutput').scrollIntoView({behavior:'smooth',block:'nearest'});
+      }catch(error){setStatus(error.message,true);}finally{$('exportEdit').disabled=false;}
+    };
+    function showEvents() {
+      $('eventList').innerHTML=editableEvents.length ? editableEvents.map((e,i)=>`<div class="event"><span>${e.hold_id} · ${limbNames[e.limb]} · ${(e.start_ms/1000).toFixed(2)}–${(e.end_ms/1000).toFixed(2)} 秒</span><button data-index="${i}" class="remove-event">移除</button></div>`).join('') : '<p class="muted">暂无接触。可补录，或扩大岩点半径后重新生成候选。</p>';
+      document.querySelectorAll('.remove-event').forEach(button=>button.onclick=()=>{editableEvents.splice(Number(button.dataset.index),1);showEvents();});
+      $('manualHold').innerHTML=holds.map((_,i)=>`<option value="H${String(i+1).padStart(2,'0')}">H${String(i+1).padStart(2,'0')}</option>`).join('');
+    }
+    $('addEventButton').onclick=()=>{
+      if (editableEvents===null) return;
+      const start_ms=Math.round(Number($('manualStart').value)*1000), end_ms=Math.round(Number($('manualEnd').value)*1000);
+      if (!$('manualHold').value || !Number.isFinite(start_ms) || !Number.isFinite(end_ms) || start_ms<0 || end_ms<=start_ms || end_ms>durationMs+100) { setStatus('请填写有效的岩点和接触时间。',true); return; }
+      editableEvents.push({hold_id:$('manualHold').value,limb:$('manualLimb').value,start_ms,end_ms});
+      editableEvents.sort((a,b)=>a.start_ms-b.start_ms); showEvents(); setStatus('已加入标注，点击“应用修正并重绘”更新视频。');
+    };
+    async function render(useManual) {
+      busy(true); setStatus('正在判断接触并生成描边视频…');
+      try {
+        const tracks=[...document.querySelectorAll('.track:checked')].map(el=>el.value);
+        const body={holds,tracks}; if (useManual && editableEvents!==null) body.manual_events=editableEvents;
+        const response=await fetch(`/api/render/${jobId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const data=await response.json(); if (!response.ok) throw new Error(data.error || '生成失败');
+        const fresh='?t='+Date.now(); $('resultVideo').src=data.video+fresh; $('resultMap').src=data.map+fresh; $('editPreview').src=data.video+fresh;
+        $('videoDownload').href=data.video; $('mapDownload').href=data.map; $('contactsDownload').href=data.contacts_file; $('holdsDownload').href=data.holds_file;
+        editableEvents=data.events; editableMoves=data.moves; selectedMove=0; showEvents(); showMoves(); $('movesDownload').href=data.moves_file+fresh;
+        editSegments=[{start_ms:0,end_ms:durationMs}];selectedClip=0;movesDirty=false;showClips();$('editOutput').classList.add('hidden');
+        $('annotation').classList.add('hidden');$('results').classList.remove('hidden');showWorkspacePage('reviewPage');setStatus(`已生成结果，找到 ${data.events.length} 段接触候选。`);$('results').scrollIntoView({behavior:'smooth',block:'start'});
+      } catch(error) { setStatus(error.message,true); }
+      finally { busy(false); }
+    }
+    $('renderButton').onclick=()=>{if(!holds.length){setStatus('请先在画面中标注至少一个岩点。',true);return;}render(false);};
+    $('applyButton').onclick=()=>render(true);
+  </script>
+</body>
+</html>

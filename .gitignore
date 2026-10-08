@@ -1,0 +1,17 @@
+.venv/
+.uv-cache/
+.cache/
+__pycache__/
+outputs/
+*.mp4
+*.mov
+*.m4v
+*.webm
+*.ogv
+data/samples/*.mp4
+data/samples/originals/
+data/samples/*.webm
+data/samples/*.ogv
+data/samples/*_frame_*.jpg
+data/datasets/
+models/*.task

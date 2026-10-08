@@ -1,0 +1,28 @@
+[
+  {
+    "file": "warp-fixed-input.mp4",
+    "label": "固定机位抱石 · 15 秒",
+    "source_page": "https://github.com/tommyjtl/climbing-analysis-toolbox/blob/main/examples/videos/warp-fixed-input.mp4",
+    "author": "tommyjtl / climbing-analysis-toolbox",
+    "license": "Repository: MIT; verify video rights before redistribution",
+    "duration_s": 15.08,
+    "width": 1080,
+    "height": 1440,
+    "fps": 25,
+    "sha256": "5a1512fc4cb6118f7af779d8c6750d6d5223e0e535bab63bde3b6c050ee1176c",
+    "camera_check": "SIFT wall-feature affine translation: frame 0 to 188 = (-0.17, -0.22) px; frame 0 to 376 = (-0.16, -0.24) px",
+    "annotation": "none"
+  },
+  {
+    "file": "climbing-example.mp4",
+    "label": "固定画面短样例 · 3 秒",
+    "source_page": "https://github.com/tommyjtl/climbing-analysis-toolbox/blob/main/examples/videos/body-trajectory-input.mp4",
+    "author": "tommyjtl / climbing-analysis-toolbox",
+    "license": "Repository: MIT; verify video rights before redistribution",
+    "duration_s": 3.4,
+    "width": 1080,
+    "height": 1920,
+    "fps": 59.94,
+    "annotation": "none"
+  }
+]
