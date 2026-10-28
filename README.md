@@ -1,5 +1,7 @@
 # 攀岩动作效率分析
 
+> 岩点自动候选实验版：上传固定机位视频后，在岩点标注页点击“寻找接触过的岩点”。程序抽取最多 31 帧合成参考岩墙图，先提出颜色明显的岩点轮廓，再按四肢持续接触证据筛选；重新识别会提示并替换当前标注。可点击候选编号移除误检，或在画面上点击补充遗漏。白色、黑色及与墙面颜色接近的岩点仍需人工补标；若同一位置在整段视频中始终被遮挡，也无法从视频恢复。当前是颜色与姿态规则基线，并非训练过的岩点分割模型。
+
 > 固定机位素材更新（2026-10-06）：App 默认只显示已核验的固定画面视频。15 秒样片为 `data/samples/warp-fixed-input.mp4`；先前下载的竞赛片段仅保留作镜头移动压力测试。带岩点和接触真值的正式基准首选 [The Way Up](https://zenodo.org/records/15196867)，获取状态及续传命令见[数据源记录](docs/data-sources.md)。
 
 > Move 序列原型：生成接触候选后，网页会给出可点击回放的 move 时间轴。可以修改主导肢体和目标岩点、拖动相邻段边界、按当前播放位置拆分、合并下一段，并保存 `moves.json`。切分依赖当前岩点与接触标注，属于可校正草稿；dyno、heel hook 等具体技术标签由人看过视频后确认，尚未支持两段视频对比。
@@ -43,6 +45,14 @@ The Way Up 是接触识别的评测集，不用于动作分类。它提供人工
 .venv\Scripts\python.exe evaluate_contacts.py ground_truth.json contacts.json --fps 25
 ```
 
+在完整的 The Way Up（22 次尝试）上批量评测 App 流程，含接触、岩点使用、Move 切分、效率指标一致性和参数消融：
+
+```powershell
+.venv\Scripts\python.exe scripts/eval_way_up.py --ablation
+```
+
+指标定义、实验设置和当前结果见[评估方案](docs/evaluation-plan.md)。
+
 新增测试素材的列表、来源与适用场景见[数据源记录](docs/data-sources.md)，完整元数据在 [manifest.json](data/samples/manifest.json)。在另一台机器获取同样素材：
 
 ```powershell
@@ -54,5 +64,6 @@ The Way Up 是接触识别的评测集，不用于动作分类。它提供人工
 - [技术路线](docs/technical-route.md)：范围、架构、数据、验证标准与实施顺序。
 - [动作词典 v0.1](docs/move-dictionary-v0.1.md)：事件定义、动作标签和标注规则。
 - [数据源记录](docs/data-sources.md)：可下载的数据集、样例和适用范围。
+- [评估方案](docs/evaluation-plan.md)：基于 The Way Up 的论文评估指标、复现命令与结果。
 
 第一版产品仍计划支持可人工修改的触点时间线、move 序列和同线路对比。效率指标只表示可观测的动作特征，不推断真实能量消耗。

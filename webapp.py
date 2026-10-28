@@ -14,17 +14,17 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from contact import clean_holds, detect_contacts, render_annotated
+from contact import clean_holds, detect_contacts, filter_contacted_holds, render_annotated
 from demo import ROOT, SAMPLE, TRACKS, analyze
 from editor import clean_segments, export_edit
-from hold_segmentation import merge_hold_polygons, segment_hold
+from hold_segmentation import build_wall_reference, merge_hold_polygons, segment_hold, suggest_colored_holds
 from moves import suggest_moves, validate_moves
 from techniques import add_technique, list_techniques
 
 
 JOBS = ROOT / "outputs" / "web"
 WEB = ROOT / "web"
-ALLOWED_FILES = {"first_frame.png", "annotated.mp4", "edited.mp4", "edit.json", "contact_map.png", "contacts.json", "holds.json", "landmarks.json", "moves.json"}
+ALLOWED_FILES = {"first_frame.png", "wall_reference.png", "annotated.mp4", "edited.mp4", "edit.json", "contact_map.png", "contacts.json", "holds.json", "landmarks.json", "moves.json"}
 MANIFEST = ROOT / "data" / "samples" / "fixed_manifest.json"
 
 
@@ -54,7 +54,8 @@ def _job_dir(job_id: str):
 
 
 async def home(request):
-    return FileResponse(WEB / "index.html", media_type="text/html")
+    return FileResponse(WEB / "index.html", media_type="text/html",
+                        headers={"Cache-Control": "no-store"})
 
 
 async def samples(request):
@@ -136,12 +137,37 @@ async def segment_hold_at_click(request):
         tolerance = round(float(body.get("tolerance", 30)))
         if not all(math.isfinite(value) for value in (x, y, radius, tolerance)):
             raise ValueError("岩点识别参数无效")
-        hold = await run_in_threadpool(segment_hold, directory / "first_frame.png", x, y, radius, tolerance)
+        reference = directory / "wall_reference.png"
+        image_path = reference if reference.is_file() else directory / "first_frame.png"
+        hold = await run_in_threadpool(segment_hold, image_path, x, y, radius, tolerance)
         merge_with = body.get("merge_with")
         if merge_with is not None:
-            hold = await run_in_threadpool(merge_hold_polygons, directory / "first_frame.png", merge_with, hold)
+            hold = await run_in_threadpool(merge_hold_polygons, image_path, merge_with, hold)
         return JSONResponse({"hold": hold})
     except (ValueError, FileNotFoundError, KeyError, json.JSONDecodeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+async def auto_holds(request):
+    try:
+        directory = _job_dir(request.path_params["job_id"])
+        payload = json.loads((directory / "landmarks.json").read_text(encoding="utf-8"))
+        source = Path(json.loads((directory / "job.json").read_text(encoding="utf-8"))["source"])
+        if not source.is_file():
+            raise FileNotFoundError("原视频不存在")
+        duration_ms = payload["timeline"][-1]["time_ms"] + round(1000 / payload["processed_fps"])
+        reference = directory / "wall_reference.png"
+        result = await run_in_threadpool(build_wall_reference, source, reference,
+                                         payload["source_start_ms"], duration_ms,
+                                         payload["width"], payload["height"])
+        candidates = await run_in_threadpool(suggest_colored_holds, result["image"])
+        # Only suggest holds with sustained limb proximity. The user can still
+        # add misses manually, especially neutral-colored or occluded holds.
+        holds = await run_in_threadpool(filter_contacted_holds, payload, candidates)
+        return JSONResponse({"image": f"/api/jobs/{directory.name}/wall_reference.png",
+                             "holds": holds, "sampled_frames": result["sampled_frames"],
+                             "wall_candidates": len(candidates)})
+    except (ValueError, FileNotFoundError, KeyError, RuntimeError, json.JSONDecodeError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
@@ -244,6 +270,7 @@ app = Starlette(routes=[
     Route("/api/techniques", techniques, methods=["GET", "POST"]),
     Route("/api/analyze", analyze_video, methods=["POST"]),
     Route("/api/segment-hold/{job_id}", segment_hold_at_click, methods=["POST"]),
+    Route("/api/auto-holds/{job_id}", auto_holds, methods=["POST"]),
     Route("/api/render/{job_id}", render_video, methods=["POST"]),
     Route("/api/moves/{job_id}", save_moves, methods=["POST"]),
     Route("/api/edit/{job_id}", edit_video, methods=["POST"]),

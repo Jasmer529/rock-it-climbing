@@ -71,7 +71,8 @@ def temporal_iou(left: dict, right: dict) -> float:
     return overlap / union if union > 0 else 0.0
 
 
-def evaluate(predictions: list[dict], ground_truth: list[dict], threshold: float) -> dict:
+def match_events(predictions: list[dict], ground_truth: list[dict], threshold: float) -> list[tuple[float, int, int]]:
+    """Greedy one-to-one matching on the same limb and hold, highest tIoU first."""
     candidates = []
     for pred_index, pred in enumerate(predictions):
         for truth_index, truth in enumerate(ground_truth):
@@ -86,6 +87,11 @@ def evaluate(predictions: list[dict], ground_truth: list[dict], threshold: float
         matched_predictions.add(pred_index)
         matched_truth.add(truth_index)
         matches.append((score, pred_index, truth_index))
+    return matches
+
+
+def evaluate(predictions: list[dict], ground_truth: list[dict], threshold: float) -> dict:
+    matches = match_events(predictions, ground_truth, threshold)
     true_positive = len(matches)
     false_positive = len(predictions) - true_positive
     false_negative = len(ground_truth) - true_positive

@@ -57,9 +57,9 @@ def clean_holds(raw, width: int, height: int):
     return holds
 
 
-def _limb_point(pose, indices, width, height):
+def _limb_point(pose, indices, width, height, min_visibility=0.45):
     for index in indices:
-        if len(pose) > index and pose[index][2] >= 0.45:
+        if len(pose) > index and pose[index][2] >= min_visibility:
             x, y = pose[index][:2]
             if 0 <= x <= 1 and 0 <= y <= 1:
                 return (int(x * width), int(y * height))
@@ -75,29 +75,44 @@ def _point_matches_hold(point, hold, margin):
     return distance <= hold["radius"] + margin, distance / max(1, hold["radius"])
 
 
-def detect_contacts(payload, holds, dwell_frames=2):
-    """Nearest hold + short persistence; output is a visual contact candidate."""
+def nearest_holds(payload, holds, margin_ratio=0.018, min_visibility=0.45):
+    """Per limb, the best-matching hold id (or None) for every sampled frame."""
     width, height = payload["width"], payload["height"]
-    timeline = payload["timeline"]
-    contacts = []
-    active_by_frame = [dict() for _ in timeline]
+    margin = max(9, min(width, height) * margin_ratio)
+    result = {}
     for limb, indices in LIMBS.items():
         nearest = []
-        for row in timeline:
-            point = _limb_point(row["pose"], indices, width, height)
+        for row in payload["timeline"]:
+            point = _limb_point(row["pose"], indices, width, height, min_visibility)
             candidates = []
             if point:
                 for hold in holds:
-                    margin = max(9, min(width, height) * 0.018)
                     matches, score = _point_matches_hold(point, hold, margin)
                     if matches:
                         candidates.append((score, hold["id"]))
             nearest.append(min(candidates)[1] if candidates else None)
+        result[limb] = nearest
+    return result
 
-        # Fill one-frame occlusion gaps only when both neighbors use the same hold.
-        for i in range(1, len(nearest) - 1):
-            if nearest[i] is None and nearest[i - 1] is not None and nearest[i - 1] == nearest[i + 1]:
-                nearest[i] = nearest[i - 1]
+
+def contacts_from_nearest(payload, nearest_by_limb, dwell_frames=2, max_gap_frames=1):
+    timeline = payload["timeline"]
+    contacts = []
+    active_by_frame = [dict() for _ in timeline]
+    for limb, nearest in nearest_by_limb.items():
+        nearest = list(nearest)
+        # Bridge occlusion gaps only when both neighbors use the same hold.
+        i = 1
+        while i < len(nearest):
+            if nearest[i] is None and nearest[i - 1] is not None:
+                j = i
+                while j < len(nearest) and nearest[j] is None:
+                    j += 1
+                if j < len(nearest) and j - i <= max_gap_frames and nearest[j] == nearest[i - 1]:
+                    nearest[i:j] = [nearest[i - 1]] * (j - i)
+                i = j
+            else:
+                i += 1
         start = 0
         while start < len(nearest):
             hold_id = nearest[start]
@@ -117,6 +132,25 @@ def detect_contacts(payload, holds, dwell_frames=2):
             start = end
     contacts.sort(key=lambda item: (item["start_ms"], item["limb"]))
     return contacts, active_by_frame
+
+
+def detect_contacts(payload, holds, dwell_frames=2, margin_ratio=0.018, min_visibility=0.45, max_gap_frames=1):
+    """Nearest hold + short persistence; output is a visual contact candidate."""
+    nearest = nearest_holds(payload, holds, margin_ratio, min_visibility)
+    return contacts_from_nearest(payload, nearest, dwell_frames, max_gap_frames)
+
+
+def filter_contacted_holds(payload, candidates, min_contact_ms=300):
+    """Keep wall candidates that a limb stayed on; ids are dropped for renumbering."""
+    numbered = clean_holds(candidates, payload["width"], payload["height"])
+    events, _ = detect_contacts(payload, numbered)
+    contact_ms = {}
+    for event in events:
+        contact_ms[event["hold_id"]] = contact_ms.get(event["hold_id"], 0) + event["end_ms"] - event["start_ms"]
+    holds = [hold for hold in numbered if contact_ms.get(hold["id"], 0) >= min_contact_ms]
+    for hold in holds:
+        hold.pop("id")
+    return holds
 
 
 def _draw_holds(frame, holds, active, used_ids=None):

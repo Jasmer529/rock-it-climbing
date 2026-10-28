@@ -14,6 +14,80 @@ import cv2
 import numpy as np
 
 
+def build_wall_reference(video_path: Path, image_path: Path, start_ms: int, duration_ms: int,
+                         width: int, height: int, samples: int = 31) -> dict:
+    """Use the temporal median of a fixed-camera clip to reduce climber occlusion."""
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        raise FileNotFoundError("无法读取原视频")
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if fps <= 0 or total <= 0:
+            raise ValueError("原视频缺少有效帧率或帧数")
+        first = min(total - 1, max(0, round(start_ms * fps / 1000)))
+        last = min(total - 1, first + max(1, round(duration_ms * fps / 1000)) - 1)
+        indices = np.unique(np.linspace(first, last, min(samples, last - first + 1), dtype=int))
+        frames = []
+        for index in indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
+            ok, frame = cap.read()
+            if ok:
+                frames.append(cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA))
+        if not frames:
+            raise ValueError("无法从原视频提取参考画面")
+        reference = np.median(np.stack(frames), axis=0).astype(np.uint8)
+        if not cv2.imwrite(str(image_path), reference):
+            raise RuntimeError("无法保存岩墙参考图")
+        return {"sampled_frames": len(frames), "image": reference}
+    finally:
+        cap.release()
+
+
+def suggest_colored_holds(image: np.ndarray, max_holds: int = 100) -> list[dict]:
+    """Conservative colored-hold proposals; never claim to cover neutral holds."""
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    saturation = hsv[:, :, 1]
+    value = hsv[:, :, 2]
+    # The nearby wall is usually less saturated than a painted hold.
+    wall_saturation = cv2.GaussianBlur(saturation, (0, 0), 31)
+    mask = ((saturation >= 83) & (saturation.astype(np.int16) - wall_saturation.astype(np.int16) >= 25)
+            & (value >= 38)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    height, width = image.shape[:2]
+    candidates = []
+    for contour in contours:
+        area = cv2.contourArea(contour)
+        if area < max(35, width * height * 0.00007) or area > width * height * 0.08:
+            continue
+        x, y, w, h = cv2.boundingRect(contour)
+        if w < 7 or h < 7 or max(w / h, h / w) > 8:
+            continue
+        # A candidate touching the frame border is likely only a fragment.
+        if x <= 1 or y <= 1 or x + w >= width - 1 or y + h >= height - 1:
+            continue
+        # Thresholding often keeps a painted rim but misses a shaded center.
+        # A hull is a useful contact region until a learned mask is available.
+        contour = cv2.convexHull(contour)
+        moments = cv2.moments(contour)
+        if not moments["m00"]:
+            continue
+        cx = round(moments["m10"] / moments["m00"])
+        cy = round(moments["m01"] / moments["m00"])
+        polygon = cv2.approxPolyDP(contour, max(1.2, 0.012 * cv2.arcLength(contour, True)), True).reshape(-1, 2)
+        if len(polygon) < 3:
+            continue
+        if len(polygon) > 128:
+            polygon = cv2.approxPolyDP(contour, 0.025 * cv2.arcLength(contour, True), True).reshape(-1, 2)
+        radius = max(5, math.ceil(max(math.dist((cx, cy), p) for p in polygon)))
+        candidates.append({"x": cx, "y": cy, "radius": radius,
+                           "polygon": polygon.astype(int).tolist(), "area": round(area)})
+    candidates.sort(key=lambda hold: (hold["y"], hold["x"]))
+    return candidates[:max_holds]
+
+
 def _component_at(mask: np.ndarray, point: tuple[int, int]) -> np.ndarray:
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), 8)
     x, y = point
