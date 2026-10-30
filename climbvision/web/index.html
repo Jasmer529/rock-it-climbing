@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1a1a19">
+  <title>ClimbVision</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="shell">
+  <header class="bar">
+    <button class="icon-btn hidden" id="back" aria-label="返回">‹</button>
+    <h1 id="title">ClimbVision <span class="sub">攀岩复盘</span></h1>
+    <button class="icon-btn hidden" id="more" aria-label="更多">⋯</button>
+  </header>
+
+  <main>
+    <!-- 1. 记录 ------------------------------------------------------------ -->
+    <section id="home" class="active">
+      <label class="drop" id="drop">
+        <div class="glyph">⛰︎</div>
+        <b>上传一段攀爬视频</b>
+        <span>固定机位 · 拍到全身 · MP4 / MOV</span>
+        <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v" hidden>
+      </label>
+      <h2>我的攀爬</h2>
+      <div class="list" id="sessions"></div>
+      <h2>示例：The Way Up 数据集</h2>
+      <p class="lead tiny">导入带人工标注的公开攀爬视频，App 会同时给出与标注对比的准确率。</p>
+      <div class="list" id="wayup"></div>
+    </section>
+
+    <!-- processing ------------------------------------------------------- -->
+    <section id="processing">
+      <div class="progress-hero"><div class="ring" id="ring"><span id="ringText">0%</span></div></div>
+      <p class="lead" style="text-align:center" id="stage">排队中</p>
+      <p class="muted tiny" style="text-align:center">姿态识别在本机运行；一分钟的视频大约需要 40 秒。</p>
+    </section>
+
+    <!-- 2. 回放 ------------------------------------------------------------ -->
+    <section id="replay">
+      <div class="stage" id="stageBox">
+        <video id="video" playsinline muted preload="auto"></video>
+        <canvas id="overlay"></canvas>
+        <div class="hud"><span class="chip" id="hudMove">—</span><span class="spacer"></span><span class="chip" id="hudTime">0:00</span></div>
+      </div>
+      <input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="进度">
+      <div class="timeline-strip" id="strip"></div>
+      <div class="controls">
+        <button class="btn small" id="play">播放</button>
+        <div class="seg" id="speed"><button data-v="0.5">0.5×</button><button data-v="1" class="on">1×</button><button data-v="2">2×</button></div>
+        <span class="spacer"></span>
+        <button class="btn small secondary" id="prevMove">‹</button>
+        <button class="btn small secondary" id="nextMove">›</button>
+      </div>
+      <h2>叠加图层</h2>
+      <div class="seg" id="layers">
+        <button data-k="skeleton" class="on">骨架</button>
+        <button data-k="holds" class="on">岩点</button>
+        <button data-k="trail" class="on">轨迹</button>
+        <button data-k="heat">热力</button>
+      </div>
+      <div class="legend" id="limbLegend"></div>
+      <h2>动作序列</h2>
+      <div class="list" id="moves"></div>
+    </section>
+
+    <!-- 3. 洞察 ------------------------------------------------------------ -->
+    <section id="insight">
+      <div class="tiles" id="tiles"></div>
+      <div id="scoreCard"></div>
+      <h2>高度随时间</h2>
+      <div class="card"><svg class="chart" id="heightChart" viewBox="0 0 360 170" role="img" aria-label="躯干高度随时间变化"></svg>
+        <p class="muted tiny" style="margin:6px 0 0">平台段 = 停顿；竖线 = 每次换手。纵轴为躯干相对起点的高度。</p></div>
+      <h2>效率热力图</h2>
+      <div class="wall-wrap" id="heatWrap"><img id="heatImg" alt="岩壁"><canvas id="heatCanvas"></canvas></div>
+      <div class="legend-scale"><span>下降 / 横移</span><span class="ramp" id="heatRamp"></span><span>直线向上</span></div>
+      <p class="muted tiny">每格颜色 = 身体在这一块区域移动时“爬升 / 路程”的比例，格子越实表示停留越久。</p>
+      <h2>四肢接触</h2>
+      <div class="card"><div class="bars" id="limbBars"></div></div>
+      <h2>岩点</h2>
+      <p class="lead tiny">岩点由“手脚停下来的位置”自动发现。点岩壁可增加岩点，点已有岩点可删除，然后重新计算。</p>
+      <div class="wall-wrap" id="holdWrap"><img id="holdImg" alt="岩壁"><canvas id="holdCanvas"></canvas></div>
+      <div class="controls">
+        <button class="btn small secondary" id="resetHolds">撤销修改</button>
+        <span class="spacer"></span>
+        <button class="btn small" id="applyHolds" disabled>重新计算</button>
+      </div>
+      <details>
+        <summary>识别灵敏度</summary>
+        <div class="slider-row"><label>停留判定（速度上限，身长/秒）<input type="range" id="pSpeed" min="0.2" max="1.2" step="0.05"></label><output id="oSpeed"></output></div>
+        <div class="slider-row"><label>最短接触（毫秒）<input type="range" id="pStill" min="160" max="1200" step="40"></label><output id="oStill"></output></div>
+        <div class="slider-row"><label>遮挡续接（毫秒）<input type="range" id="pBridge" min="0" max="10000" step="500"></label><output id="oBridge"></output></div>
+        <button class="btn small" id="applyParams">应用</button>
+      </details>
+    </section>
+
+    <!-- 4. 评测 ------------------------------------------------------------ -->
+    <section id="bench">
+      <p class="lead">在 The Way Up（CVPRW 2025）的 22 次人工标注攀爬上测量本系统。p1–p3 只用于调参（dev），其余 14 次为 test。</p>
+      <div class="seg" id="benchPick" style="margin-bottom:12px"></div>
+      <div class="tiles" id="benchTiles"></div>
+      <h2>接触检测 F1（test，按时间重叠阈值）</h2>
+      <div class="card"><div class="bars" id="benchBars"></div><div class="legend" id="benchLegend"></div></div>
+      <h2>误差从哪里来</h2>
+      <div class="card"><div class="bars" id="benchErr"></div></div>
+      <h2>复盘指标是否可信</h2>
+      <div class="card"><table id="benchAgree"></table><p class="muted tiny" style="margin:8px 0 0">ICC(A,1) ≥ 0.75 视为可直接展示的数值；只有排序可信时 App 只展示相对比较。</p></div>
+      <h2>逐次尝试</h2>
+      <div class="card"><table id="benchRows"></table></div>
+      <p class="muted tiny" id="benchMeta"></p>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="home" class="on"><span class="g">◎</span>记录</button>
+    <button data-tab="replay"><span class="g">▶︎</span>回放</button>
+    <button data-tab="insight"><span class="g">◧</span>洞察</button>
+    <button data-tab="bench"><span class="g">✓</span>评测</button>
+  </nav>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

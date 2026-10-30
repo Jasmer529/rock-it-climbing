@@ -16,3 +16,5 @@ data/samples/*_frame_*.jpg
 data/datasets/
 models/*.task
 data/*.zip
+climbvision/storage/
+climbvision_*.log
