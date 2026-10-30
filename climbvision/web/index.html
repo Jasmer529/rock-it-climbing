@@ -26,8 +26,8 @@
       </label>
       <h2>我的攀爬</h2>
       <div class="list" id="sessions"></div>
-      <h2>示例：The Way Up 数据集</h2>
-      <p class="lead tiny">导入带人工标注的公开攀爬视频，App 会同时给出与标注对比的准确率。</p>
+      <h2>示例视频：The Way Up</h2>
+      <p class="lead tiny">导入公开数据集里的攀爬视频，体验完整的复盘流程。</p>
       <div class="list" id="wayup"></div>
     </section>
 
@@ -69,7 +69,6 @@
     <!-- 3. 洞察 ------------------------------------------------------------ -->
     <section id="insight">
       <div class="tiles" id="tiles"></div>
-      <div id="scoreCard"></div>
       <h2>高度随时间</h2>
       <div class="card"><svg class="chart" id="heightChart" viewBox="0 0 360 170" role="img" aria-label="躯干高度随时间变化"></svg>
         <p class="muted tiny" style="margin:6px 0 0">平台段 = 停顿；竖线 = 每次换手。纵轴为躯干相对起点的高度。</p></div>
@@ -96,28 +95,12 @@
       </details>
     </section>
 
-    <!-- 4. 评测 ------------------------------------------------------------ -->
-    <section id="bench">
-      <p class="lead">在 The Way Up（CVPRW 2025）的 22 次人工标注攀爬上测量本系统。p1–p3 只用于调参（dev），其余 14 次为 test。</p>
-      <div class="seg" id="benchPick" style="margin-bottom:12px"></div>
-      <div class="tiles" id="benchTiles"></div>
-      <h2>接触检测 F1（test，按时间重叠阈值）</h2>
-      <div class="card"><div class="bars" id="benchBars"></div><div class="legend" id="benchLegend"></div></div>
-      <h2>误差从哪里来</h2>
-      <div class="card"><div class="bars" id="benchErr"></div></div>
-      <h2>复盘指标是否可信</h2>
-      <div class="card"><table id="benchAgree"></table><p class="muted tiny" style="margin:8px 0 0">ICC(A,1) ≥ 0.75 视为可直接展示的数值；只有排序可信时 App 只展示相对比较。</p></div>
-      <h2>逐次尝试</h2>
-      <div class="card"><table id="benchRows"></table></div>
-      <p class="muted tiny" id="benchMeta"></p>
-    </section>
   </main>
 
   <nav class="tabs" id="tabs">
     <button data-tab="home" class="on"><span class="g">◎</span>记录</button>
     <button data-tab="replay"><span class="g">▶︎</span>回放</button>
     <button data-tab="insight"><span class="g">◧</span>洞察</button>
-    <button data-tab="bench"><span class="g">✓</span>评测</button>
   </nav>
 </div>
 <div class="toast" id="toast"></div>

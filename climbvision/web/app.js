@@ -26,7 +26,7 @@ const DIV = ["#e66767", "#d77c78", "#a98f8b", "#383835", "#5a7fae", "#4b88d6", "
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [15, 19], [16, 20]];
 
 const state = { tab: "home", sid: null, session: null, pose: null, layers: { skeleton: true, holds: true, trail: true, heat: false },
-  holdsDraft: null, bench: null, benchKey: null, poll: null };
+  holdsDraft: null, poll: null };
 
 /* ------------------------------------------------------------------ navigation */
 function show(tab) {
@@ -35,12 +35,11 @@ function show(tab) {
   const proc = state.session && state.session.status !== "done" && (tab === "replay" || tab === "insight");
   $$("main > section").forEach((s) => s.classList.toggle("active", s.id === (proc ? "processing" : tab)));
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
-  $("#back").classList.toggle("hidden", tab === "home" || tab === "bench");
-  const titles = { home: 'ClimbVision <span class="sub">攀岩复盘</span>', bench: "准确率评测" };
+  $("#back").classList.toggle("hidden", tab === "home");
+  const titles = { home: 'ClimbVision <span class="sub">攀岩复盘</span>' };
   $("#title").innerHTML = titles[tab] || (state.session ? escapeHtml(state.session.title) : "");
   $("#more").classList.toggle("hidden", !(tab === "replay" || tab === "insight"));
   if (tab === "home") loadHome();
-  if (tab === "bench") loadBench();
   if (tab === "insight" && state.session?.status === "done") renderInsight();
   if (tab === "replay" && state.session?.status === "done") resizeOverlay();
   if (tab !== "replay") $("#video").pause();
@@ -83,7 +82,7 @@ async function loadHome() {
     const b = document.createElement("button");
     b.className = "item";
     b.innerHTML = `<div class="grow"><div class="t">${w.pid} · ${w.route === "green" ? "绿线" : "橙线"}</div>
-      <div class="m">${w.split === "dev" ? "调参集" : "测试集"}${w.imported ? " · 已导入" : ""}</div></div><span class="pill ${w.split === "dev" ? "dev" : ""}">${w.imported ? "打开" : "导入"}</span>`;
+      <div class="m">${w.imported ? "已导入" : "未导入"}</div></div><span class="pill">${w.imported ? "打开" : "导入"}</span>`;
     b.onclick = async () => {
       const existing = list.find((s) => s.title === `The Way Up · ${w.pid} ${w.route}`);
       if (existing) return openSession(existing.id);
@@ -288,11 +287,6 @@ function renderInsight() {
     ["路线直线度", m.path_straightness != null ? `${Math.round(m.path_straightness * 100)}<small>%</small>` : "—", "爬升高度 / 躯干路程"],
   ];
   $("#tiles").innerHTML = tiles.map(([k, v, d]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
-  const sc = s.score;
-  $("#scoreCard").innerHTML = sc ? `<div class="card" style="margin-top:12px"><h3>与人工标注对比</h3>
-    <p class="muted tiny" style="margin:0 0 10px">这段来自 The Way Up，岩点由 App 自动发现（端到端，没有使用标注岩点）。</p>
-    <div class="bars">${bar("接触 F1@0.5", sc["f1@0.5"].f1, "#3987e5")}${bar("接触 F1@0", sc["f1@0"].f1, "#3987e5")}
-    ${bar("帧级精度", sc.frame.precision, "#3987e5")}${bar("帧级召回", sc.frame.recall, "#3987e5")}</div></div>` : "";
   drawHeightChart();
   drawWallCanvas($("#heatWrap"), $("#heatImg"), $("#heatCanvas"), (ctx, kx, ky) => drawHeat(ctx, kx, ky, 0.75));
   $("#heatRamp").style.background = `linear-gradient(90deg, ${DIV.join(",")})`;
@@ -398,47 +392,6 @@ async function reanalyse(body) {
     state.session = await api(`/api/sessions/${state.sid}/reanalyse`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     state.holdsDraft = null; renderStrip(); renderMoves(); renderInsight(); toast(`完成：${state.session.moves.length} 步`);
   } catch (err) { toast(err.message); }
-}
-
-/* ------------------------------------------------------------------ benchmark */
-const BENCH_NAMES = { full_tuned: "App 默认（dev 调参）", full: "未调参", lite: "轻量模型" };
-async function loadBench() {
-  if (!state.bench) {
-    try { state.bench = await api("/api/benchmark"); } catch { state.bench = {}; }
-  }
-  const keys = Object.keys(BENCH_NAMES).filter((k) => state.bench[k]);
-  if (!keys.length) { $("#benchTiles").innerHTML = '<div class="empty">还没有评测报告。运行 python climbvision/eval/benchmark.py</div>'; return; }
-  state.benchKey = state.benchKey && keys.includes(state.benchKey) ? state.benchKey : (keys.includes("full_tuned") ? "full_tuned" : keys[0]);
-  $("#benchPick").innerHTML = keys.map((k) => `<button data-k="${k}" class="${k === state.benchKey ? "on" : ""}">${BENCH_NAMES[k]}</button>`).join("");
-  $$("#benchPick button").forEach((b) => b.onclick = () => { state.benchKey = b.dataset.k; loadBench(); });
-  const rep = state.bench[state.benchKey], A = rep.oracle.summary.test, Bs = rep.auto.summary.test;
-  $("#benchTiles").innerHTML = [
-    ["接触 F1@0.5 · 给定岩点", fmt(A["f1@0.5"].f1), `手 ${fmt(A["hand@0.5"].f1)} · 脚 ${fmt(A["foot@0.5"].f1)}`],
-    ["接触 F1@0.5 · 端到端", fmt(Bs["f1@0.5"].f1), `自动岩点 · ${fmt(Bs.auto_holds, 0)} 个/次`],
-    ["用过的岩点 F1", fmt(A.hold_set.f1), `Jaccard ${fmt(A.jaccard)}`],
-    ["帧级精度 / 召回", `${fmt(A.frame.precision)}<small>/ ${fmt(A.frame.recall)}</small>`, `岩点一致 ${fmt(A.hold_agreement)}`],
-  ].map(([k, v, d]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
-  // two series (given holds / auto holds) per threshold: categorical slots 1 and 2, legend + direct values
-  const rows = [["tIoU ≥ 0", "f1@0.0"], ["tIoU ≥ 0.3", "f1@0.3"], ["tIoU ≥ 0.5", "f1@0.5"]];
-  $("#benchBars").innerHTML = rows.map(([label, k]) => bar(label, A[k].f1, "#3987e5") + bar("", Bs[k].f1, "#d95926")).join("");
-  $("#benchLegend").innerHTML = '<span><i style="background:#3987e5"></i>给定岩点</span><span><i style="background:#d95926"></i>自动岩点（端到端）</span>';
-  $("#benchErr").innerHTML = [
-    bar("遮挡<50% 召回", A.recall_occluded_light[0], "#3987e5"),
-    bar("遮挡≥50% 召回", A.recall_occluded_heavy[0], "#3987e5"),
-    bar("被用岩点召回", Bs.used_hold_recall, "#d95926"),
-    bar("脚点召回", Bs.foothold_recall, "#d95926"),
-    bar("自动岩点精度", Bs.auto_precision, "#d95926"),
-  ].join("") + `<p class="muted tiny" style="margin:6px 0 0">蓝 = 接触检测（给定岩点），橙 = 岩点发现。遮挡≥50% 的真值接触 n=${A.recall_occluded_heavy[1]}，其余 n=${A.recall_occluded_light[1]}。</p>`;
-  const agree = rep.oracle.summary.metric_agreement, names = { climb_time_s: "攀爬用时", pause_time_s: "停顿", hand_moves: "换手次数", foot_contacts: "脚接触次数", mean_hand_contact_s: "手平均接触", repeat_hand_contacts: "重复抓握" };
-  $("#benchAgree").innerHTML = "<tr><th>指标</th><th>真值</th><th>自动</th><th>ICC</th><th>ρ</th><th></th></tr>" + Object.entries(names).filter(([k]) => agree[k]).map(([k, n]) => {
-    const a = agree[k], ok = a.icc >= 0.75 ? ["✓", "#0ca30c", "可用"] : a.spearman >= 0.7 ? ["~", "#fab219", "仅排序"] : ["✕", "#d03b3b", "不可靠"];
-    return `<tr><td>${n}</td><td>${fmt(a.truth_mean, 1)}</td><td>${fmt(a.pred_mean, 1)}</td><td>${fmt(a.icc)}</td><td>${fmt(a.spearman)}</td><td><span style="color:${ok[1]}">${ok[0]}</span> ${ok[2]}</td></tr>`;
-  }).join("");
-  $("#benchRows").innerHTML = "<tr><th>尝试</th><th>集</th><th>真值</th><th>预测</th><th>F1@0.5</th><th>端到端</th></tr>" + rep.oracle.attempts.map((a, i) => {
-    const b = rep.auto.attempts[i];
-    return `<tr><td>${a.pid} ${a.route === "green" ? "绿" : "橙"}</td><td>${a.split}</td><td>${a.n_truth}</td><td>${a.n_pred}</td><td>${fmt(a["f1@0.5"].f1)}</td><td>${fmt(b["f1@0.5"].f1)}</td></tr>`;
-  }).join("");
-  $("#benchMeta").textContent = `报告生成于 ${rep.meta.generated} · 姿态模型 ${rep.meta.model} · 参数 ${JSON.stringify(rep.meta.params)}`;
 }
 
 /* ------------------------------------------------------------------ boot */

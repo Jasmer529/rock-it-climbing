@@ -110,7 +110,6 @@ p.lead { color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 0 0 16
 .pill { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--surface-3); color: var(--ink-2); font-weight: 600; }
 .pill.run { background: rgba(57,135,229,.18); color: #8dbcf3; }
 .pill.err { background: rgba(208,59,59,.18); color: #f08c8c; }
-.pill.dev { background: rgba(201,133,0,.18); color: #e8bf6a; }
 
 /* ---------- progress ---------- */
 .progress-hero { display: grid; place-items: center; padding: 48px 0 24px; }
@@ -137,7 +136,7 @@ p.lead { color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 0 0 16
 /* bottom tabs */
 .tabs {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 440px;
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 12px calc(8px + var(--safe-b));
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 8px 12px calc(8px + var(--safe-b));
   background: color-mix(in srgb, var(--surface-1) 92%, transparent); backdrop-filter: blur(14px);
   border-top: 1px solid var(--hairline); z-index: 30;
 }

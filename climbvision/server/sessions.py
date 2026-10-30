@@ -124,8 +124,6 @@ def build(sid: str, p: dict, blobs: list[dict], meta: dict, params: analysis.Par
         h["used"] = h["id"] in used
         h["touches"] = sum(1 for c in res.contacts if c["hold"] == h["id"])
     profile = _profile(res, torso_cm)
-    truth = meta.get("truth")
-    score = _score_against_truth(res, truth, meta, params) if truth else None
     duration = float(p["total_frames"] / p["fps"]) if p["fps"] else None
     return {
         "width": p["width"], "height": p["height"], "fps": p["fps"], "duration_s": duration,
@@ -134,7 +132,6 @@ def build(sid: str, p: dict, blobs: list[dict], meta: dict, params: analysis.Par
         "metrics": metrics, "heatmap": heat, "profile": profile,
         "summary": {"moves": len(analysis.moves(res.contacts)), "holds": len(used),
                     "time_s": metrics.get("climb_time_s"), "straightness": metrics.get("path_straightness")},
-        "score": score,
     }
 
 
@@ -148,16 +145,6 @@ def _profile(res, torso_cm, step_ms: int = 500) -> list[dict]:
         y = torso_cm[i, 1] if np.isfinite(torso_cm[i, 1]) else None
         out.append({"t": float(t[i] / 1000), "height_cm": None if y is None else float(y - start)})
     return out
-
-
-def _score_against_truth(res, truth, meta, params):
-    """Only for imported benchmark attempts: how this very session compares to the annotation."""
-    from eval import scoring  # local import: the app does not need the eval package otherwise
-    from eval.benchmark import map_auto_holds
-    mapping = map_auto_holds(res.holds, meta["truth_holds"])
-    pred = [{**c, "hold": mapping.get(c["hold"], 10_000 + c["hold"])} for c in res.contacts]
-    return {"f1@0.5": scoring.event_scores(pred, truth, 0.5), "f1@0": scoring.event_scores(pred, truth, 0.0),
-            "frame": scoring.frame_scores(pred, truth), "mapping": {str(k): v for k, v in mapping.items()}}
 
 
 def reanalyse(sid: str, params: dict | None = None, holds: list[dict] | None = None) -> dict:
@@ -183,10 +170,7 @@ def pose_json(sid: str, step: int = 1) -> dict:
 
 def import_way_up(pid: str, route: str) -> str:
     from eval import dataset
-    truth, _ = dataset.contacts(pid, route)
-    truth = [{**e, "start_ms": e["start"] * 40, "end_ms": e["end"] * 40} for e in truth]
     cache = WAY_UP_POSE / "pose_full" / f"{pid}_{route}.npz"
-    extra = {"truth": truth, "truth_holds": dataset.holds(pid, route), "homography": dataset.homography(pid, route),
-             "benchmark": {"pid": pid, "route": route, "split": dataset.split(pid)},
+    extra = {"homography": dataset.homography(pid, route),
              "pose_cache": str(cache) if cache.exists() else None}
     return create(f"The Way Up · {pid} {route}", "way_up", dataset.DATASET / pid / f"{route}.mp4", copy=False, extra=extra)

@@ -30,6 +30,6 @@ await run(`openSession("${sid}")`); await sleep(2500);
 await run(`video.currentTime = 30; new Promise(r => video.addEventListener('seeked', r, {once:true}))`); await sleep(600);
 await shot("2-replay");
 await run(`show("insight")`); await sleep(1500); await shot("3-insight");
-await run(`show("bench")`); await sleep(1500); await shot("4-bench");
+
 ws.close(); proc.kill();
 process.exit(0);
