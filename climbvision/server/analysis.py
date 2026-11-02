@@ -34,11 +34,13 @@ LIMBS = tuple(LIMB_POINTS)
 
 @dataclass
 class Params:
-    # Defaults = best dev F1@0.5 from `eval/benchmark.py --tune` on The Way Up (p1–p3).
-    min_visibility: float = 0.35
-    still_speed: float = 0.8        # body units / s
-    min_still_ms: int = 700
-    bridge_ms: int = 8000            # max hidden gap bridged
+    # Defaults = best dev F1@0.5 from `eval/tune_cv.py --round bridge` on The Way Up (p1–p3),
+    # chosen after leave-one-participant-out CV over five grid rounds.
+    min_visibility: float = 0.05
+    still_speed: float = 1.7        # body units / s
+    hand_still_speed: float | None = 4.0  # hands swing with the body while gripping; None = still_speed
+    min_still_ms: int = 1000
+    bridge_ms: int = 250             # max hidden gap bridged
     bridge_radius: float = 0.35      # body units the limb may move across a hidden gap
     merge_radius: float = 0.22       # adjacent still phases closer than this are one contact
     merge_gap_ms: int = 1200
@@ -57,6 +59,7 @@ class Track:
     xy: np.ndarray        # (n, 2) px, NaN where unknown
     observed: np.ndarray  # bool, True where the keypoints were actually visible
     scale: float          # px per body unit
+    hand: bool = False
 
 
 def body_scale(pose: np.ndarray) -> float:
@@ -76,7 +79,7 @@ def limb_track(pose: np.ndarray, time_ms: np.ndarray, limb: str, p: Params, scal
     xy = np.where(observed[:, None], xy, np.nan)
     xy = _median3(xy)
     xy = _bridge(xy, time_ms, p.bridge_ms, p.bridge_radius * scale)
-    return Track(time_ms, xy, observed, scale)
+    return Track(time_ms, xy, observed, scale, limb.endswith("hand"))
 
 
 def torso_track(pose: np.ndarray) -> np.ndarray:
@@ -124,7 +127,8 @@ def still_phases(track: Track, p: Params) -> list[dict]:
     # centred speed: average of the step before and after each sample
     speed[1:-1] = np.nanmean(np.vstack([v[:-1], v[1:]]), axis=0)
     speed[0], speed[-1] = v[0], v[-1]
-    still = np.isfinite(speed) & (speed < p.still_speed)
+    limit = p.hand_still_speed if track.hand and p.hand_still_speed is not None else p.still_speed
+    still = np.isfinite(speed) & (speed < limit)
 
     phases, i, n = [], 0, len(t)
     while i < n:

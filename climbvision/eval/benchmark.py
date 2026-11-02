@@ -2,6 +2,7 @@
 
   python climbvision/eval/benchmark.py              # oracle holds + auto holds, default params
   python climbvision/eval/benchmark.py --tune       # grid search on dev, report test with best params
+  python climbvision/eval/benchmark.py --cv         # Params() defaults, i.e. the tune_cv.py choice
   python climbvision/eval/benchmark.py --model lite
 
 Settings
@@ -195,7 +196,7 @@ def _init(model, with_blobs):
 
 
 def _grid_job(values):
-    params = analysis.Params(**values)
+    params = analysis.Params(**{"hand_still_speed": None, **values})  # this grid predates per-limb limits
     tp = fp = fn = 0
     for att in _ATTEMPTS:
         if dataset.split(att["pid"]) != "dev":
@@ -258,25 +259,29 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="full", choices=sorted(pose_mod.MODELS))
     parser.add_argument("--tune", action="store_true")
+    parser.add_argument("--cv", action="store_true", help="use Params() defaults (selected by eval/tune_cv.py)")
     parser.add_argument("--workers", type=int, default=12)
     args = parser.parse_args()
 
     # "untuned" = hand-picked values before any grid search; kept as the ablation baseline
-    params = analysis.Params(min_visibility=0.1, still_speed=0.55, min_still_ms=400, bridge_ms=4000)
+    params = analysis.Params(min_visibility=0.1, still_speed=0.55, hand_still_speed=None, min_still_ms=400, bridge_ms=4000)
     label = "untuned"
     grid_top = None
     if args.tune:
         start = time.time()
         results = tune(args.model, args.workers)
-        params = replace(analysis.Params(), **results[0][0])
+        params = replace(analysis.Params(hand_still_speed=None), **results[0][0])
         label = "tuned"
         grid_top = [{"params": v, "dev_f1@0.5": f1} for v, f1 in results[:15]]
         print(f"grid {len(results)} combos in {time.time() - start:.0f}s; best dev F1@0.5 = {results[0][1]:.3f} {results[0][0]}")
+    elif args.cv:
+        params = analysis.Params()
+        label = "cv"
     _init(args.model, True)
     report = evaluate(args.model, params, _ATTEMPTS)
     meta = {"model": args.model, "label": label, "params": params.as_dict(),
             "generated": time.strftime("%Y-%m-%d %H:%M"), "grid_top": grid_top}
-    stem = STORAGE / f"report_{args.model}{'_tuned' if args.tune else ''}"
+    stem = STORAGE / f"report_{args.model}{'_tuned' if args.tune else '_cv' if args.cv else ''}"
     stem.with_suffix(".json").write_text(json.dumps({"meta": meta, **report}, ensure_ascii=False, indent=1, default=float),
                                          encoding="utf-8")
     stem.with_suffix(".md").write_text(markdown(report, meta), encoding="utf-8")
