@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1a1a19">
   <title>ClimbVision</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20261104-tabs">
 </head>
 <body>
 <div class="shell">
@@ -26,9 +26,6 @@
       </label>
       <h2>我的攀爬</h2>
       <div class="list" id="sessions"></div>
-      <h2>示例视频：The Way Up</h2>
-      <p class="lead tiny">导入公开数据集里的攀爬视频，体验完整的复盘流程。</p>
-      <div class="list" id="wayup"></div>
     </section>
 
     <!-- processing ------------------------------------------------------- -->
@@ -79,7 +76,7 @@
       <h2>四肢接触</h2>
       <div class="card"><div class="bars" id="limbBars"></div></div>
       <h2>岩点</h2>
-      <p class="lead tiny">岩点由“手脚停下来的位置”自动发现。点岩壁可增加岩点，点已有岩点可删除，然后重新计算。</p>
+      <p class="lead tiny">岩点由“手脚停下来的位置”自动发现，编号与动作序列对应。点岩壁可增加岩点，点已有岩点或编号可删除，然后重新计算。</p>
       <div class="wall-wrap" id="holdWrap"><img id="holdImg" alt="岩壁"><canvas id="holdCanvas"></canvas></div>
       <div class="controls">
         <button class="btn small secondary" id="resetHolds">撤销修改</button>
@@ -104,6 +101,6 @@
   </nav>
 </div>
 <div class="toast" id="toast"></div>
-<script src="/app.js"></script>
+<script src="/app.js?v=20261104-hold-labels"></script>
 </body>
 </html>

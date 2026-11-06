@@ -18,8 +18,6 @@ from . import sessions
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 sessions.SESSIONS.mkdir(parents=True, exist_ok=True)
-import sys  # noqa: E402
-sys.path.insert(0, str(ROOT))  # lets sessions import eval.dataset for The Way Up samples
 
 
 def err(message: str, status: int = 400) -> JSONResponse:
@@ -89,18 +87,6 @@ async def pose_data(request: Request):
     return JSONResponse(sessions.pose_json(request.path_params["sid"], step))
 
 
-async def way_up_list(request: Request):
-    from eval import dataset
-    have = {s.get("title") for s in sessions.list_sessions()}
-    return JSONResponse([{"pid": p, "route": r,
-                          "imported": f"The Way Up · {p} {r}" in have} for p, r in dataset.attempts()])
-
-
-async def way_up_import(request: Request):
-    body = await request.json()
-    return JSONResponse({"id": sessions.import_way_up(body["pid"], body["route"])})
-
-
 async def index(request: Request):
     return FileResponse(WEB / "index.html")
 
@@ -114,8 +100,6 @@ app = Starlette(routes=[
     Route("/api/sessions/{sid}/video", video),
     Route("/api/sessions/{sid}/wall", wall_image),
     Route("/api/sessions/{sid}/pose", pose_data),
-    Route("/api/way-up", way_up_list),
-    Route("/api/way-up/import", way_up_import, methods=["POST"]),
     Route("/", index),
     Mount("/", StaticFiles(directory=WEB), name="web"),
 ])

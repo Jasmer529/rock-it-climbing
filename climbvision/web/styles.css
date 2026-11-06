@@ -140,7 +140,9 @@ p.lead { color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 0 0 16
   background: color-mix(in srgb, var(--surface-1) 92%, transparent); backdrop-filter: blur(14px);
   border-top: 1px solid var(--hairline); z-index: 30;
 }
-@media (min-width: 700px) { .tabs { position: sticky; border-radius: 0 0 28px 28px; } }
+@media (min-width: 700px) {
+  .tabs { position: sticky; left: auto; transform: none; border-radius: 0 0 28px 28px; }
+}
 .tabs button { border: 0; background: transparent; color: var(--ink-3); font: inherit; font-size: 11px; display: grid; gap: 3px; justify-items: center; padding: 6px 0; cursor: pointer; }
 .tabs button .g { font-size: 18px; line-height: 1; }
 .tabs button.on { color: var(--ink-1); }

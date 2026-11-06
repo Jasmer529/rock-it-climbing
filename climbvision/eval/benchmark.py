@@ -51,13 +51,18 @@ def load_attempt(pid, route, model):
 
 
 def blobs_for(pid, route):
-    cache = STORAGE / "wall" / f"{pid}_{route}.json"
+    # v2 includes large but compact volumes; the earlier cache discarded them.
+    cache = STORAGE / "wall" / f"{pid}_{route}_v2.json"
     if cache.exists():
         return json.loads(cache.read_text())
     import cv2
-    image = wall.wall_image(dataset.DATASET / pid / f"{route}.mp4")
+    image_path = STORAGE / "wall" / f"{pid}_{route}.jpg"
+    image = cv2.imread(str(image_path)) if image_path.exists() else None
+    if image is None:
+        image = wall.wall_image(dataset.DATASET / pid / f"{route}.mp4")
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(image_path), image, [cv2.IMWRITE_JPEG_QUALITY, 85])
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(cache.with_suffix(".jpg")), image, [cv2.IMWRITE_JPEG_QUALITY, 85])
     blobs = wall.hold_blobs(image)
     cache.write_text(json.dumps(blobs))
     return blobs
@@ -82,7 +87,9 @@ def map_auto_holds(found, boxes, grow=0.25):
 
 def run_attempt(att, params, mode, blobs=None):
     boxes = att["boxes"] if mode == "oracle" else None
-    res = analysis.analyse(att["pose"], att["time_ms"], params, boxes=boxes, blobs=blobs)
+    res = analysis.analyse(att["pose"], att["time_ms"], params, boxes=boxes, blobs=blobs,
+                           wall_image=att.get("wall_image") if mode == "auto" else None,
+                           instances=att.get("instances") if mode == "auto" else None)
     pred = res.contacts
     extra = {}
     if mode == "auto":
@@ -192,6 +199,9 @@ def _init(model, with_blobs):
     for pid, route in dataset.attempts():
         att = load_attempt(pid, route, model)
         att["blobs"] = blobs_for(pid, route) if with_blobs else None
+        if with_blobs:
+            import cv2
+            att["wall_image"] = cv2.imread(str(STORAGE / "wall" / f"{pid}_{route}.jpg"))
         _ATTEMPTS.append(att)
 
 
@@ -232,6 +242,8 @@ def markdown(report, meta):
     lines = [f"# ClimbVision × The Way Up ({meta['model']}, {meta['label']})", "",
              f"- 生成 {meta['generated']}；dev = {sorted(dataset.DEV)}，其余为 test",
              f"- 参数：`{json.dumps(meta['params'])}`", ""]
+    if meta.get("hold_model"):
+        lines.insert(-1, f"- 岩点实例权重：`{meta['hold_model']}`")
     for mode, title in (("oracle", "设置 A：给定岩点（只测接触检测）"), ("auto", "设置 B：自动岩点（端到端）")):
         lines += [f"## {title}", "", "| split | F1@0 | F1@0.3 | F1@0.5 | 手 F1@0.5 | 脚 F1@0.5 | 帧级 P / R | 岩点集合 F1 | 序列 NED |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -261,6 +273,7 @@ def main():
     parser.add_argument("--tune", action="store_true")
     parser.add_argument("--cv", action="store_true", help="use Params() defaults (selected by eval/tune_cv.py)")
     parser.add_argument("--workers", type=int, default=12)
+    parser.add_argument("--hold-model", type=Path, help="evaluate trained hold masks instead of colour candidates")
     args = parser.parse_args()
 
     # "untuned" = hand-picked values before any grid search; kept as the ablation baseline
@@ -278,10 +291,19 @@ def main():
         params = analysis.Params()
         label = "cv"
     _init(args.model, True)
+    if args.hold_model:
+        if not args.hold_model.is_file():
+            parser.error(f"hold model not found: {args.hold_model}")
+        import os
+        from server import hold_model
+        os.environ["CLIMBVISION_HOLD_MODEL"] = str(args.hold_model.resolve())
+        for att in _ATTEMPTS:
+            att["instances"] = hold_model.predict_holds(att["wall_image"], confidence=.8)
     report = evaluate(args.model, params, _ATTEMPTS)
     meta = {"model": args.model, "label": label, "params": params.as_dict(),
-            "generated": time.strftime("%Y-%m-%d %H:%M"), "grid_top": grid_top}
-    stem = STORAGE / f"report_{args.model}{'_tuned' if args.tune else '_cv' if args.cv else ''}"
+            "generated": time.strftime("%Y-%m-%d %H:%M"), "grid_top": grid_top,
+            "hold_model": str(args.hold_model.resolve()) if args.hold_model else None}
+    stem = STORAGE / f"report_{args.model}{'_tuned' if args.tune else '_cv' if args.cv else ''}{'_holdfusion' if args.hold_model else ''}"
     stem.with_suffix(".json").write_text(json.dumps({"meta": meta, **report}, ensure_ascii=False, indent=1, default=float),
                                          encoding="utf-8")
     stem.with_suffix(".md").write_text(markdown(report, meta), encoding="utf-8")

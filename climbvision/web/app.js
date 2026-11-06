@@ -1,4 +1,4 @@
-/* ClimbVision app — no framework; four screens over one session object. */
+/* ClimbVision app — no framework; three screens over one session object. */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const api = async (path, opts = {}) => {
@@ -26,7 +26,7 @@ const DIV = ["#e66767", "#d77c78", "#a98f8b", "#383835", "#5a7fae", "#4b88d6", "
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [15, 19], [16, 20]];
 
 const state = { tab: "home", sid: null, session: null, pose: null, layers: { skeleton: true, holds: true, trail: true, heat: false },
-  holdsDraft: null, poll: null };
+  holdsDraft: null, holdLabels: [], poll: null };
 
 /* ------------------------------------------------------------------ navigation */
 function show(tab) {
@@ -62,7 +62,7 @@ const escapeHtml = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&am
 
 /* ------------------------------------------------------------------ home */
 async function loadHome() {
-  const [list, wayup] = await Promise.all([api("/api/sessions"), api("/api/way-up").catch(() => [])]);
+  const list = await api("/api/sessions");
   const box = $("#sessions");
   box.innerHTML = list.length ? "" : '<div class="empty">还没有记录。上传一段视频开始。</div>';
   for (const s of list) {
@@ -75,21 +75,6 @@ async function loadHome() {
       <div class="grow"><div class="t">${escapeHtml(s.title)}</div><div class="m">${new Date(s.created * 1000).toLocaleString()} · ${meta}</div></div>${status}`;
     b.onclick = () => openSession(s.id);
     box.appendChild(b);
-  }
-  const wbox = $("#wayup");
-  wbox.innerHTML = wayup.length ? "" : '<div class="empty">本机未找到数据集（data/datasets/the_way_up）。</div>';
-  for (const w of wayup.slice(0, 22)) {
-    const b = document.createElement("button");
-    b.className = "item";
-    b.innerHTML = `<div class="grow"><div class="t">${w.pid} · ${w.route === "green" ? "绿线" : "橙线"}</div>
-      <div class="m">${w.imported ? "已导入" : "未导入"}</div></div><span class="pill">${w.imported ? "打开" : "导入"}</span>`;
-    b.onclick = async () => {
-      const existing = list.find((s) => s.title === `The Way Up · ${w.pid} ${w.route}`);
-      if (existing) return openSession(existing.id);
-      const { id } = await api("/api/way-up/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pid: w.pid, route: w.route }) });
-      openSession(id);
-    };
-    wbox.appendChild(b);
   }
 }
 
@@ -108,7 +93,7 @@ $("#file").onchange = async (e) => {
 /* ------------------------------------------------------------------ session lifecycle */
 async function openSession(sid) {
   clearTimeout(state.poll);
-  state.sid = sid; state.pose = null; state.holdsDraft = null;
+  state.sid = sid; state.pose = null; state.holdsDraft = null; state.holdLabels = [];
   state.session = await api(`/api/sessions/${sid}`);
   if (state.session.status !== "done") { show("replay"); return pollSession(); }
   await prepareReplay();
@@ -130,6 +115,7 @@ async function prepareReplay() {
   state.pose = await api(`/api/sessions/${state.sid}/pose`);
   const v = $("#video");
   v.src = `/api/sessions/${state.sid}/video`;
+  v.style.aspectRatio = `${s.width} / ${s.height}`;
   v.playbackRate = 1;
   $$("#speed button").forEach((b) => b.classList.toggle("on", b.dataset.v === "1"));
   $("#heatImg").src = $("#holdImg").src = `/api/sessions/${state.sid}/wall?${s.created}`;
@@ -217,6 +203,12 @@ function drawOverlay() {
       octx.lineWidth = 2 * dpr; octx.strokeStyle = "#1a1a19"; octx.stroke();
     }
   }
+  if (state.layers.holds) {
+    drawHoldNumbers(octx, s.holds, kx, ky, dpr, (h) => {
+      const contact = active.find((c) => c.hold === h.id);
+      return contact ? LIMBS[contact.limb].color : "#f0efec";
+    });
+  }
   const move = (s.moves || []).filter((m) => m.start_ms <= tms + 1).pop();
   $("#hudMove").textContent = move ? `第 ${move.index} 步 · ${LIMBS[move.limb].name} → 岩点 ${move.to_hold}` : "准备";
   $("#hudTime").textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
@@ -227,6 +219,51 @@ function roundRect(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2); ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function drawHoldNumbers(ctx, holds, kx, ky, dpr, borderForHold) {
+  const placed = [], gap = 3 * dpr;
+  ctx.save();
+  ctx.font = `700 ${12 * dpr}px system-ui`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const [index, hold] of holds.entries()) {
+    const label = String(hold.id);
+    const w = Math.max(22 * dpr, Math.ceil(ctx.measureText(label).width + 12 * dpr));
+    const h = 20 * dpr;
+    const cx = (hold.x + hold.w / 2) * kx;
+    const cy = (hold.y + hold.h / 2) * ky;
+    const top = hold.y * ky, bottom = (hold.y + hold.h) * ky;
+    const candidates = [
+      [cx - w / 2, top - h / 2],
+      [cx - w / 2, bottom - h / 2],
+      [(hold.x + hold.w) * kx - w / 2, cy - h / 2],
+      [hold.x * kx - w / 2, cy - h / 2],
+      [cx - w / 2, cy - h / 2],
+    ];
+    let rect;
+    for (const [px, py] of candidates) {
+      const x = Math.max(0, Math.min(ctx.canvas.width - w, px));
+      const y = Math.max(0, Math.min(ctx.canvas.height - h, py));
+      const candidate = { index, x, y, w, h };
+      if (!placed.some((p) => x < p.x + p.w + gap && x + w + gap > p.x && y < p.y + p.h + gap && y + h + gap > p.y)) {
+        rect = candidate;
+        break;
+      }
+    }
+    rect ||= { index, x: Math.max(0, Math.min(ctx.canvas.width - w, cx - w / 2)),
+      y: Math.max(0, Math.min(ctx.canvas.height - h, top - h / 2)), w, h };
+    placed.push(rect);
+    ctx.fillStyle = "rgba(13,13,13,.92)";
+    ctx.strokeStyle = borderForHold(hold);
+    ctx.lineWidth = 1.5 * dpr;
+    roundRect(ctx, rect.x, rect.y, w, h, 6 * dpr);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(label, rect.x + w / 2, rect.y + h / 2);
+  }
+  ctx.restore();
+  return placed;
 }
 
 function renderStrip() {
@@ -366,8 +403,9 @@ function drawHolds() {
       ctx.lineWidth = 2 * dpr;
       ctx.strokeStyle = h.added ? "#3987e5" : h.used === false ? "rgba(240,239,236,.35)" : "#f0efec";
       roundRect(ctx, h.x * kx, h.y * ky, h.w * kx, h.h * ky, 5 * dpr); ctx.stroke();
-      ctx.fillStyle = "#f0efec"; ctx.font = `${10 * dpr}px system-ui`; ctx.fillText(String(h.id), (h.x + h.w) * kx + 2 * dpr, h.y * ky + 9 * dpr);
     }
+    state.holdLabels = drawHoldNumbers(ctx, state.holdsDraft, kx, ky, dpr,
+      (h) => h.added ? "#3987e5" : "#f0efec");
   });
   const changed = JSON.stringify(state.holdsDraft.map((h) => [h.x, h.y])) !== JSON.stringify(state.session.holds.map((h) => [h.x, h.y]));
   $("#applyHolds").disabled = !changed;
@@ -375,11 +413,27 @@ function drawHolds() {
 $("#holdCanvas").onclick = (ev) => {
   const s = state.session, r = ev.target.getBoundingClientRect();
   const x = (ev.clientX - r.left) / r.width * s.width, y = (ev.clientY - r.top) / r.height * s.height;
-  const hit = state.holdsDraft.findIndex((h) => x >= h.x - 4 && x <= h.x + h.w + 4 && y >= h.y - 4 && y <= h.y + h.h + 4);
+  const px = (ev.clientX - r.left) / r.width * ev.target.width;
+  const py = (ev.clientY - r.top) / r.height * ev.target.height;
+  const badge = state.holdLabels.find((b) => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+  const hit = badge ? badge.index : state.holdsDraft.findIndex((h) => x >= h.x - 4 && x <= h.x + h.w + 4 && y >= h.y - 4 && y <= h.y + h.h + 4);
   if (hit >= 0) state.holdsDraft.splice(hit, 1);
   else {
+    const proposals = (s.hold_suggestions || []).filter((h) =>
+      x >= h.x - 6 && x <= h.x + h.w + 6 && y >= h.y - 6 && y <= h.y + h.h + 6);
+    proposals.sort((a, b) =>
+      Math.hypot(x - a.cx, y - a.cy) / Math.max(a.w, a.h, 1) - a.confidence * 0.1
+      - (Math.hypot(x - b.cx, y - b.cy) / Math.max(b.w, b.h, 1) - b.confidence * 0.1));
+    const suggestion = proposals[0];
     const size = (s.scale_px || 100) * 0.28;
-    state.holdsDraft.push({ id: Math.max(-1, ...state.holdsDraft.map((h) => h.id)) + 1, x: x - size / 2, y: y - size / 2, w: size, h: size, cx: x, cy: y, added: true });
+    state.holdsDraft.push({ id: Math.max(-1, ...state.holdsDraft.map((h) => h.id)) + 1,
+      x: suggestion ? suggestion.x : x - size / 2,
+      y: suggestion ? suggestion.y : y - size / 2,
+      w: suggestion ? suggestion.w : size,
+      h: suggestion ? suggestion.h : size,
+      cx: suggestion ? suggestion.cx : x,
+      cy: suggestion ? suggestion.cy : y,
+      added: true });
   }
   drawHolds();
 };

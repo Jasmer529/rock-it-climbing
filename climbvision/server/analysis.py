@@ -15,9 +15,13 @@ places where limbs stopped (app mode), optionally snapped to wall colour blobs.
 from __future__ import annotations
 
 import warnings
+from collections import Counter
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
+
+from .wall import LineSurface
 
 # All-NaN frames (no pose) are expected; nanmean returning NaN for them is the intended result.
 warnings.filterwarnings("ignore", message="Mean of empty slice")
@@ -48,6 +52,8 @@ class Params:
     cluster_radius: float = 0.28     # auto holds: stops within this distance are the same hold
     hidden_hold_ms: int = 6000       # a limb that vanishes while still is assumed to keep holding, up to this long
     move_lead_ms: int = 480          # ...and to have let go this long before it reappears elsewhere
+    start_window_ms: int = 500       # first visible pose must be this close to video start
+    start_min_ms: int = 500          # reject a momentary keypoint while walking into frame
 
     def as_dict(self):
         return dict(self.__dict__)
@@ -60,6 +66,7 @@ class Track:
     observed: np.ndarray  # bool, True where the keypoints were actually visible
     scale: float          # px per body unit
     hand: bool = False
+    confidence: np.ndarray | None = None
 
 
 def body_scale(pose: np.ndarray) -> float:
@@ -79,7 +86,7 @@ def limb_track(pose: np.ndarray, time_ms: np.ndarray, limb: str, p: Params, scal
     xy = np.where(observed[:, None], xy, np.nan)
     xy = _median3(xy)
     xy = _bridge(xy, time_ms, p.bridge_ms, p.bridge_radius * scale)
-    return Track(time_ms, xy, observed, scale, limb.endswith("hand"))
+    return Track(time_ms, xy, observed, scale, limb.endswith("hand"), vis)
 
 
 def torso_track(pose: np.ndarray) -> np.ndarray:
@@ -166,10 +173,84 @@ def still_phases(track: Track, p: Params) -> list[dict]:
         if end_ms - t[a] < p.min_still_ms:
             continue
         seg = xy[a:b + 1]
-        out.append({"start_ms": int(t[a]), "end_ms": end_ms, "x": float(np.nanmedian(seg[:, 0])),
-                    "y": float(np.nanmedian(seg[:, 1])),
-                    "observed": float(track.observed[a:b + 1].mean())})
+        center = np.nanmedian(seg, axis=0)
+        anchored = False
+        if track.hand and track.confidence is not None and t[b] - t[a] >= 2000:
+            early_end = min(b + 1, int(np.searchsorted(t, t[a] + 1000, side="right")))
+            if early_end - a >= 3 and early_end < b + 1:
+                early = np.nanmedian(xy[a:early_end], axis=0)
+                early_vis = float(np.nanmedian(track.confidence[a:early_end]))
+                later_vis = float(np.nanmedian(track.confidence[early_end:b + 1]))
+                # Once an occluded hand starts drifting, the full-phase median
+                # can jump to a neighbouring rock. Anchor to the visible grip.
+                if (early_vis >= 0.5 and later_vis <= early_vis * 0.6
+                        and np.linalg.norm(center - early) > 0.25 * track.scale):
+                    center = early
+                    anchored = True
+        out.append({"start_ms": int(t[a]), "end_ms": end_ms, "x": float(center[0]),
+                    "y": float(center[1]),
+                    "observed": float(track.observed[a:b + 1].mean()), "position_uncertain": anchored})
+    start = _starting_phase(track, p)
+    if start is not None:
+        # A starting grip may last less than min_still_ms. Join it to the
+        # ordinary still phase when both describe the same initial contact.
+        for ph in out:
+            if (ph["start_ms"] <= start["end_ms"] + p.merge_gap_ms
+                    and np.hypot(ph["x"] - start["x"], ph["y"] - start["y"]) <= p.merge_radius * track.scale):
+                ph["start_ms"] = start["start_ms"]
+                ph["end_ms"] = max(ph["end_ms"], start["end_ms"])
+                ph["starting"] = True
+                break
+        else:
+            out.insert(0, start)
+    elif out:
+        # A long first still phase may already cover frame zero even when the
+        # stricter short-start check rejects its early wobble. It is still an
+        # initial placement if its first observed position is on that hold.
+        visible = np.flatnonzero(track.observed & np.isfinite(xy[:, 0]))
+        if len(visible) and t[visible[0]] - t[0] <= p.start_window_ms:
+            first = int(visible[0])
+            for ph in out:
+                if ph["start_ms"] > t[first] + 100:
+                    break
+                if np.hypot(ph["x"] - xy[first, 0], ph["y"] - xy[first, 1]) <= p.cluster_radius * track.scale:
+                    ph["start_ms"] = int(t[0])
+                    ph["starting"] = True
+                    break
     return out
+
+
+def _starting_phase(track: Track, p: Params) -> dict | None:
+    """Preserve a visible starting placement even if it moves before 1 second."""
+    t, xy = track.time_ms, track.xy
+    valid = np.flatnonzero(track.observed & np.isfinite(xy[:, 0]))
+    if len(valid) < 2 or t[valid[0]] - t[0] > p.start_window_ms:
+        return None
+    first = int(valid[0])
+    # The first two observed points must agree; a lone keypoint at the edge
+    # of a frame is too weak to create a hold.
+    anchor = np.median(xy[valid[:2]], axis=0)
+    radius = p.cluster_radius * track.scale
+    if np.linalg.norm(xy[valid[0]] - xy[valid[1]]) > radius:
+        return None
+    end = first
+    far = 0
+    for k in range(first + 1, len(t)):
+        if not np.isfinite(xy[k, 0]):
+            break
+        if np.linalg.norm(xy[k] - anchor) > radius:
+            far += 1
+            if far >= 2:
+                break
+        else:
+            far = 0
+            end = k
+    if end == first or t[end] - t[first] < p.start_min_ms:
+        return None
+    segment = xy[first:end + 1]
+    return {"start_ms": int(t[0]), "end_ms": int(t[end]), "starting": True,
+            "x": float(np.nanmedian(segment[:, 0])), "y": float(np.nanmedian(segment[:, 1])),
+            "observed": float(track.observed[first:end + 1].mean())}
 
 
 # ---------------------------------------------------------------- hold assignment
@@ -177,47 +258,151 @@ def still_phases(track: Track, p: Params) -> list[dict]:
 def assign_to_boxes(phases: list[dict], boxes: list[dict], margin_px: float, feet_only_footholds=False) -> list[dict]:
     out = []
     for ph in phases:
-        best, best_d = None, None
+        best, best_score = None, None
         for box in boxes:
             dx = max(box["x"] - ph["x"], 0, ph["x"] - (box["x"] + box["w"]))
             dy = max(box["y"] - ph["y"], 0, ph["y"] - (box["y"] + box["h"]))
             d = (dx * dx + dy * dy) ** 0.5
-            if d <= margin_px and (best_d is None or d < best_d):
-                best, best_d = box["id"], d
+            polygon = box.get("polygon")
+            if polygon:
+                signed = cv2.pointPolygonTest(np.asarray(polygon, np.float32),
+                                              (float(ph["x"]), float(ph["y"])), True)
+                d = max(0.0, -signed)
+            center_x = box.get("cx", box["x"] + box["w"] / 2)
+            center_y = box.get("cy", box["y"] + box["h"] / 2)
+            score = (d, float(np.hypot(ph["x"] - center_x, ph["y"] - center_y)))
+            if d <= margin_px and (best_score is None or score < best_score):
+                best, best_score = box["id"], score
         if best is not None:
             out.append({**ph, "hold": best})
     return out
 
 
-def discover_holds(phases_by_limb: dict[str, list[dict]], radius_px: float, blobs: list[dict] | None = None) -> list[dict]:
-    """Greedy agglomerative clustering of stop locations; each cluster is a hold.
+def discover_holds(phases_by_limb: dict[str, list[dict]], radius_px: float, blobs: list[dict] | None = None,
+                   image: np.ndarray | None = None,
+                   instances: list[dict] | None = None) -> list[dict]:
+    """Cluster stops using distance, wall blobs and colour along the joining line.
 
     Holds are where *someone actually stopped*, which avoids proposing every
     coloured blob on a crowded gym wall. If colour blobs are given, a cluster
     snaps to the blob that contains it so the drawn outline matches the wall.
     """
-    pts = [(ph["x"], ph["y"], ph["end_ms"] - ph["start_ms"]) for phs in phases_by_limb.values() for ph in phs]
+    pts = [(ph["x"], ph["y"], max(1, ph["end_ms"] - ph["start_ms"]), ph.get("position_uncertain", False))
+           for phs in phases_by_limb.values() for ph in phs]
+    surface = LineSurface(image) if image is not None else None
     clusters: list[dict] = []
-    for x, y, w in sorted(pts, key=lambda p: -p[2]):
+    for x, y, w, uncertain in sorted(pts, key=lambda p: -p[2]):
+        model_matches = []
+        for i, region in enumerate(instances or []):
+            polygon = region.get("polygon")
+            if polygon:
+                signed = cv2.pointPolygonTest(np.asarray(polygon, np.float32),
+                                              (float(x), float(y)), True)
+                if signed >= -4:
+                    model_matches.append((-signed, region["w"] * region["h"], i))
+        instance_index = min(model_matches)[2] if model_matches else None
+        # Two shoes can land far apart on the same large hold. Associate each
+        # stop with its wall region before applying a point-distance threshold.
+        matches = []
+        for i, b in enumerate(blobs or []):
+            dx = max(b["x"] - x, 0, x - (b["x"] + b["w"]))
+            dy = max(b["y"] - y, 0, y - (b["y"] + b["h"]))
+            distance = np.hypot(dx, dy)
+            if b.get("polygon"):
+                signed = cv2.pointPolygonTest(np.asarray(b["polygon"], np.float32),
+                                              (float(x), float(y)), True)
+                distance = max(0.0, -signed)
+            if distance <= 4:
+                matches.append((distance, b["w"] * b["h"], i))
+        blob_index = min(matches)[2] if matches else None
+        best, best_distance = None, float("inf")
         for c in clusters:
-            if np.hypot(c["cx"] - x, c["cy"] - y) <= radius_px:
-                total = c["weight"] + w
-                c["cx"] = (c["cx"] * c["weight"] + x * w) / total
-                c["cy"] = (c["cy"] * c["weight"] + y * w) / total
-                c["weight"] = total
-                break
+            candidates = []
+            separated = False
+            for px, py, previous_blob, previous_uncertain, previous_instance in c["members"]:
+                distance = float(np.hypot(px - x, py - y))
+                if instance_index is not None and previous_instance is not None:
+                    if instance_index != previous_instance:
+                        separated = True
+                        break
+                    candidates.append(distance)
+                    continue
+                same_blob = blob_index is not None and previous_blob == blob_index
+                if (blob_index is not None and previous_blob is not None and not same_blob):
+                    # Two detected instances retain separate IDs even if a
+                    # single sampled colour line looks continuous.
+                    separated = True
+                    break
+                if same_blob and blobs[blob_index].get("source") == "model":
+                    candidates.append(distance)
+                    continue
+                relation = surface.relation((px, py), (x, y), local_check=uncertain or previous_uncertain) if surface is not None else "unknown"
+                if relation == "separate":
+                    separated = True
+                    break
+                nearby = distance <= radius_px and (blob_index is None or previous_blob is None)
+                continuous = (relation == "same" and (blob_index is None or previous_blob is None)
+                              and not (uncertain or previous_uncertain)
+                              and distance <= radius_px * 2.0)
+                if same_blob or nearby or continuous:
+                    candidates.append(distance)
+            if not separated and candidates and min(candidates) < best_distance:
+                best, best_distance = c, min(candidates)
+        if best is None:
+            clusters.append({"cx": x, "cy": y, "weight": w,
+                             "members": [(x, y, blob_index, uncertain, instance_index)]})
         else:
-            clusters.append({"cx": x, "cy": y, "weight": w})
+            total = best["weight"] + w
+            best["cx"] = (best["cx"] * best["weight"] + x * w) / total
+            best["cy"] = (best["cy"] * best["weight"] + y * w) / total
+            best["weight"] = total
+            best["members"].append((x, y, blob_index, uncertain, instance_index))
+    blob_usage = Counter(j for c in clusters for j in {member[2] for member in c["members"] if member[2] is not None})
+    instance_usage = Counter(j for c in clusters for j in {member[4] for member in c["members"] if member[4] is not None})
     holds = []
     for i, c in enumerate(sorted(clusters, key=lambda c: -c["cy"])):
         r = radius_px * 0.5
         box = {"id": i, "x": c["cx"] - r, "y": c["cy"] - r, "w": 2 * r, "h": 2 * r, "cx": c["cx"], "cy": c["cy"],
                "dwell_ms": int(c["weight"]), "snapped": False}
-        if blobs:
-            inside = [b for b in blobs if b["x"] - 4 <= c["cx"] <= b["x"] + b["w"] + 4 and b["y"] - 4 <= c["cy"] <= b["y"] + b["h"] + 4]
-            if inside:
-                b = min(inside, key=lambda b: b["w"] * b["h"])
-                box.update({"x": b["x"], "y": b["y"], "w": b["w"], "h": b["h"], "snapped": True})
+        # Preserve a confident instance's mask in the final hold. Otherwise
+        # clustering can keep two holds apart while overlapping colour boxes
+        # assign both contacts back to the same hold.
+        instance_ids = {member[4] for member in c["members"] if member[4] is not None}
+        if len(instance_ids) == 1 and instance_usage[next(iter(instance_ids))] == 1:
+            region = instances[next(iter(instance_ids))]
+            x0 = min(region["x"], min(member[0] - 4 for member in c["members"]))
+            y0 = min(region["y"], min(member[1] - 4 for member in c["members"]))
+            x1 = max(region["x"] + region["w"], max(member[0] + 4 for member in c["members"]))
+            y1 = max(region["y"] + region["h"], max(member[1] + 4 for member in c["members"]))
+            box.update({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0,
+                        "polygon": region["polygon"], "snapped": True, "source": "model"})
+            holds.append(box)
+            continue
+        # If the colour line split one oversized blob, using that whole blob
+        # as both boxes would make both contacts resolve to the same hold.
+        blob_ids = {member[2] for member in c["members"] if member[2] is not None and blob_usage[member[2]] == 1}
+        if blob_ids:
+            regions = [blobs[j] for j in blob_ids]
+            x0, y0 = min(b["x"] for b in regions), min(b["y"] for b in regions)
+            x1, y1 = max(b["x"] + b["w"] for b in regions), max(b["y"] + b["h"] for b in regions)
+            # A shoe can touch beyond the segmented colour patch.
+            x0 = min(x0, min(member[0] - 4 for member in c["members"]))
+            y0 = min(y0, min(member[1] - 4 for member in c["members"]))
+            x1 = max(x1, max(member[0] + 4 for member in c["members"]))
+            y1 = max(y1, max(member[1] + 4 for member in c["members"]))
+            box.update({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "snapped": True})
+            if len(blob_ids) == 1:
+                region = blobs[next(iter(blob_ids))]
+                if region.get("polygon"):
+                    box["polygon"] = region["polygon"]
+                if region.get("source"):
+                    box["source"] = region["source"]
+        else:
+            x0 = min(member[0] for member in c["members"]) - r
+            y0 = min(member[1] for member in c["members"]) - r
+            x1 = max(member[0] for member in c["members"]) + r
+            y1 = max(member[1] for member in c["members"]) + r
+            box.update({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0})
         holds.append(box)
     return holds
 
@@ -235,12 +420,13 @@ class Result:
 
 
 def analyse(pose: np.ndarray, time_ms: np.ndarray, p: Params, boxes: list[dict] | None = None,
-            blobs: list[dict] | None = None) -> Result:
+            blobs: list[dict] | None = None, wall_image: np.ndarray | None = None,
+            instances: list[dict] | None = None) -> Result:
     scale = body_scale(pose)
     tracks = {limb: limb_track(pose, time_ms, limb, p, scale) for limb in LIMBS}
     phases = {limb: still_phases(tr, p) for limb, tr in tracks.items()}
     if boxes is None:
-        boxes = discover_holds(phases, p.cluster_radius * scale, blobs)
+        boxes = discover_holds(phases, p.cluster_radius * scale, blobs, wall_image, instances)
     contacts = []
     for limb, phs in phases.items():
         for c in assign_to_boxes(phs, boxes, p.hold_margin * scale):
@@ -269,6 +455,9 @@ def moves(contacts: list[dict]) -> list[dict]:
     out = []
     for c in sorted(hands, key=lambda c: c["start_ms"]):
         prev = last.get(c["limb"])
+        if c.get("starting"):
+            last[c["limb"]] = c
+            continue
         if prev is not None and prev["hold"] == c["hold"]:
             last[c["limb"]] = c
             continue

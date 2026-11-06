@@ -1,7 +1,7 @@
 """Session pipeline: one uploaded video -> everything the app shows.
 
 storage/sessions/<id>/
-  video.mp4      source (or a link to a The Way Up attempt)
+  video.mp4      uploaded source
   pose.npz       landmarks in source pixels
   wall.jpg       climber-free wall image
   session.json   status, holds, contacts, moves, metrics, heatmap (what the app reads)
@@ -19,11 +19,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import analysis, pose, wall
+from . import analysis, hold_model, pose, wall
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSIONS = ROOT / "storage" / "sessions"
-WAY_UP_POSE = ROOT / "storage" / "way_up"
 TORSO_CM = 50.0  # shoulder-mid to hip-mid of an adult; only used when the wall has no calibration
 _lock = threading.Lock()
 
@@ -57,6 +56,8 @@ def list_sessions() -> list[dict]:
             d = json.loads(folder.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        if d.get("source") == "way_up":
+            continue
         out.append({k: d.get(k) for k in ("id", "title", "created", "status", "progress", "source", "summary", "duration_s")})
     return sorted(out, key=lambda d: d.get("created") or 0, reverse=True)
 
@@ -85,6 +86,26 @@ def video_path(sid: str) -> Path:
 
 # ------------------------------------------------------------------ processing
 
+def detect_wall_holds(image: np.ndarray) -> tuple[list[dict], list[dict] | None, list[dict], str]:
+    """Use model masks for confident identity and as tap-to-add suggestions."""
+    blobs = wall.hold_blobs(image)
+    if hold_model.available():
+        try:
+            predicted = hold_model.predict_holds(image, confidence=.15)
+            if predicted:
+                certain = [b for b in predicted if b["confidence"] >= .8]
+                suggestions = [{"x": round(b["x"], 1), "y": round(b["y"], 1),
+                                "w": round(b["w"], 1), "h": round(b["h"], 1),
+                                "cx": round(b["cx"], 1), "cy": round(b["cy"], 1),
+                                "confidence": round(b["confidence"], 3)}
+                               for b in predicted if b["confidence"] >= .2]
+                return blobs, certain, suggestions, "colour_plus_instance_model"
+        except Exception as exc:
+            import warnings
+            warnings.warn(f"hold model unavailable, using colour candidates: {exc}", stacklevel=2)
+    return blobs, None, [], "colour_candidates"
+
+
 def _run(sid: str) -> None:
     folder = _path(sid)
     try:
@@ -99,18 +120,23 @@ def _run(sid: str) -> None:
         update(sid, stage="重建岩壁、发现岩点", progress=0.82)
         image = wall.wall_image(video)
         cv2.imwrite(str(folder / "wall.jpg"), image, [cv2.IMWRITE_JPEG_QUALITY, 88])
-        blobs = wall.hold_blobs(image)
+        blobs, instances, suggestions, hold_detector = detect_wall_holds(image)
         update(sid, stage="分析接触与动作", progress=0.9)
-        result = build(sid, pose.load(pose_file), blobs, read(sid))
+        result = build(sid, pose.load(pose_file), blobs, read(sid), image=image,
+                       instances=instances)
+        result["hold_detector"] = hold_detector
+        result["hold_suggestions"] = suggestions
         update(sid, status="done", stage="完成", progress=1.0, **result)
     except Exception as exc:  # surfaced to the app, which offers "retry"
         update(sid, status="error", stage="失败", error=f"{exc}", trace=traceback.format_exc()[-2000:])
 
 
 def build(sid: str, p: dict, blobs: list[dict], meta: dict, params: analysis.Params | None = None,
-          holds: list[dict] | None = None) -> dict:
+          holds: list[dict] | None = None, image: np.ndarray | None = None,
+          instances: list[dict] | None = None) -> dict:
     params = params or analysis.Params(**meta.get("params", {}))
-    res = analysis.analyse(p["pose"], p["time_ms"], params, boxes=holds, blobs=blobs)
+    res = analysis.analyse(p["pose"], p["time_ms"], params, boxes=holds, blobs=blobs,
+                           wall_image=image, instances=instances)
     body = wall.Projection(px_per_cm=res.scale / TORSO_CM)
     proj = wall.Projection(meta["homography"]) if meta.get("homography") else body
     torso_cm = proj.to_cm(res.torso)
@@ -118,7 +144,8 @@ def build(sid: str, p: dict, blobs: list[dict], meta: dict, params: analysis.Par
     # heat map is drawn over the video, so it lives in image pixels (body-scaled cells)
     heat = analysis.efficiency_grid(body.to_cm(res.torso), res.time_ms, res.contacts, cell_cm=20)
     heat["px_per_cm"] = body.px_per_cm
-    hold_list = [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in h.items()} for h in res.holds]
+    hold_list = [{k: (round(v, 1) if isinstance(v, float) else v)
+                  for k, v in h.items() if k != "polygon"} for h in res.holds]
     used = {c["hold"] for c in res.contacts}
     for h in hold_list:
         h["used"] = h["id"] in used
@@ -152,9 +179,15 @@ def reanalyse(sid: str, params: dict | None = None, holds: list[dict] | None = N
     folder = _path(sid)
     meta = read(sid)
     p = pose.load(folder / "pose.npz")
-    blobs = wall.hold_blobs(cv2.imread(str(folder / "wall.jpg")))
+    image = cv2.imread(str(folder / "wall.jpg"))
+    blobs, instances, suggestions, hold_detector = detect_wall_holds(image)
     merged = {**meta.get("params", {}), **(params or {})}
-    result = build(sid, p, blobs, {**meta, "params": merged}, analysis.Params(**merged), holds)
+    # Keep user-corrected hold boxes when only recognition settings change.
+    effective_holds = holds if holds is not None else (meta.get("holds") if meta.get("holds_edited") else None)
+    result = build(sid, p, blobs, {**meta, "params": merged}, analysis.Params(**merged),
+                   effective_holds, image, instances)
+    result["hold_detector"] = hold_detector
+    result["hold_suggestions"] = suggestions
     if holds is not None:
         result["holds_edited"] = True
     return update(sid, **result)
@@ -164,13 +197,3 @@ def pose_json(sid: str, step: int = 1) -> dict:
     p = pose.load(_path(sid) / "pose.npz")
     arr = np.round(np.nan_to_num(p["pose"][::step], nan=-1), 1)
     return {"time_ms": p["time_ms"][::step].tolist(), "pose": arr.tolist()}
-
-
-# ------------------------------------------------------------------ The Way Up import
-
-def import_way_up(pid: str, route: str) -> str:
-    from eval import dataset
-    cache = WAY_UP_POSE / "pose_full" / f"{pid}_{route}.npz"
-    extra = {"homography": dataset.homography(pid, route),
-             "pose_cache": str(cache) if cache.exists() else None}
-    return create(f"The Way Up · {pid} {route}", "way_up", dataset.DATASET / pid / f"{route}.mp4", copy=False, extra=extra)

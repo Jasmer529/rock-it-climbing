@@ -1,15 +1,17 @@
-// Screenshot app screens through Edge's DevTools protocol (no extra deps; Node 22 has WebSocket).
+// Screenshot the three app screens through Edge's DevTools protocol (no extra deps; Node 22 has WebSocket).
 // usage: node shoot.mjs <outdir> <sessionId>
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 const [outDir, sid] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const edge = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const port = 9333;
-const proc = spawn(edge, ["--headless=new", `--remote-debugging-port=${port}`, "--user-data-dir=" + outDir + "/profile", "--no-first-run", "about:blank"], { stdio: "ignore" });
+const proc = spawn(edge, ["--headless=new", "--disable-gpu", "--no-sandbox", `--remote-debugging-port=${port}`, "--user-data-dir=" + resolve(outDir, "profile"), "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let targets;
 for (let i = 0; i < 40; i++) { try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); break; } catch { await sleep(250); } }
+if (!targets) throw new Error("Edge DevTools did not start on port " + port);
 const page = targets.find((t) => t.type === "page");
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((r) => ws.onopen = r);
