@@ -243,7 +243,7 @@ def markdown(report, meta):
              f"- 生成 {meta['generated']}；dev = {sorted(dataset.DEV)}，其余为 test",
              f"- 参数：`{json.dumps(meta['params'])}`", ""]
     if meta.get("hold_model"):
-        lines.insert(-1, f"- 岩点实例权重：`{meta['hold_model']}`")
+        lines.insert(-1, f"- 岩点实例权重：`{meta['hold_model']}`（{meta.get('hold_mode')}，置信度 {meta.get('hold_confidence')}）")
     for mode, title in (("oracle", "设置 A：给定岩点（只测接触检测）"), ("auto", "设置 B：自动岩点（端到端）")):
         lines += [f"## {title}", "", "| split | F1@0 | F1@0.3 | F1@0.5 | 手 F1@0.5 | 脚 F1@0.5 | 帧级 P / R | 岩点集合 F1 | 序列 NED |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -273,7 +273,12 @@ def main():
     parser.add_argument("--tune", action="store_true")
     parser.add_argument("--cv", action="store_true", help="use Params() defaults (selected by eval/tune_cv.py)")
     parser.add_argument("--workers", type=int, default=12)
-    parser.add_argument("--hold-model", type=Path, help="evaluate trained hold masks instead of colour candidates")
+    parser.add_argument("--hold-model", type=Path, help="trained hold instance weights (see --hold-mode)")
+    parser.add_argument("--hold-mode", choices=("fuse", "replace"), default="fuse",
+                        help="fuse: keep colour candidates, use high-confidence masks for identity; "
+                             "replace: use the model's masks as the hold candidates")
+    parser.add_argument("--hold-tag", default=None,
+                        help="short label for the report filename, e.g. quick80 or sample300")
     args = parser.parse_args()
 
     # "untuned" = hand-picked values before any grid search; kept as the ablation baseline
@@ -297,13 +302,27 @@ def main():
         import os
         from server import hold_model
         os.environ["CLIMBVISION_HOLD_MODEL"] = str(args.hold_model.resolve())
+        confidence = .8 if args.hold_mode == "fuse" else .15
         for att in _ATTEMPTS:
-            att["instances"] = hold_model.predict_holds(att["wall_image"], confidence=.8)
+            predicted = hold_model.predict_holds(att["wall_image"], confidence=confidence) or []
+            if args.hold_mode == "replace":
+                # The model's masks are the candidate set; colour blobs are not used.
+                att["blobs"] = predicted
+            else:
+                att["instances"] = predicted
     report = evaluate(args.model, params, _ATTEMPTS)
+    hold_suffix = ""
+    if args.hold_model:
+        hold_suffix = "_holdfusion" if args.hold_mode == "fuse" else "_holdreplace"
+        if args.hold_tag:
+            hold_suffix += f"_{args.hold_tag}"
     meta = {"model": args.model, "label": label, "params": params.as_dict(),
             "generated": time.strftime("%Y-%m-%d %H:%M"), "grid_top": grid_top,
-            "hold_model": str(args.hold_model.resolve()) if args.hold_model else None}
-    stem = STORAGE / f"report_{args.model}{'_tuned' if args.tune else '_cv' if args.cv else ''}{'_holdfusion' if args.hold_model else ''}"
+            "hold_model": str(args.hold_model.resolve()) if args.hold_model else None,
+            "hold_mode": args.hold_mode if args.hold_model else None,
+            "hold_confidence": confidence if args.hold_model else None,
+            "hold_tag": args.hold_tag}
+    stem = STORAGE / f"report_{args.model}{'_tuned' if args.tune else '_cv' if args.cv else ''}{hold_suffix}"
     stem.with_suffix(".json").write_text(json.dumps({"meta": meta, **report}, ensure_ascii=False, indent=1, default=float),
                                          encoding="utf-8")
     stem.with_suffix(".md").write_text(markdown(report, meta), encoding="utf-8")

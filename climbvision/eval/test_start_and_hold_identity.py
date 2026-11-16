@@ -114,6 +114,15 @@ class StartingContactTests(unittest.TestCase):
         self.assertTrue(result.contacts[0]["starting"])
         self.assertEqual([m["to_hold"] for m in analysis.moves(result.contacts)], [1])
 
+    def test_starting_contacts_can_be_disabled(self):
+        time_ms = np.arange(20, dtype=np.int32) * 100
+        pose = self.pose_with_hand([10] * 6 + [100] * 14)
+        result = analysis.analyse(pose, time_ms, analysis.Params(starting_contacts=False),
+                                  boxes=[{"id": 0, "x": 0, "y": 40, "w": 20, "h": 20},
+                                         {"id": 1, "x": 90, "y": 40, "w": 20, "h": 20}])
+        self.assertFalse(any(c.get("starting") for c in result.contacts))
+        self.assertEqual([c["hold"] for c in result.contacts], [1])
+
     def test_missing_initial_pose_does_not_invent_start(self):
         time_ms = np.arange(20, dtype=np.int32) * 100
         pose = self.pose_with_hand([None] * 7 + [100] * 13)

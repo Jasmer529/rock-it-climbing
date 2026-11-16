@@ -28,6 +28,8 @@
 | 旧颜色候选 + 80/300 图模型高置信度实例身份（≥0.8） | 静态检测仍用旧候选 | 0.380 / 0.380 |
 | 旧颜色候选 | 框 P@0.5 0.244、R@0.5 0.226 | 0.380 |
 
+配对 bootstrap（按 test 参与者重采样，7 人、每人两条线路；pooled 事件 F1）：80 图直接替换 Δ=-0.008，95% CI [-0.036,+0.022]；300 图 Δ=-0.012，[-0.043,+0.022]。两个区间都包含 0，所以数据支持“没有提升”，不支持“显著变差”。
+
 300 图模型的静态召回更高，严格 mask AP 略升，但整图候选精度下降，视频接触 F1 没有提高。因此不能把 mask AP 当作系统准确率，也没有让模型直接替换视频的颜色候选。本地已把验证集选出的 300 图权重安装为 `models/hold_seg.pt`：高置信度实例仅辅助岩点 ID，点击补岩点可吸附到模型建议框；没有权重或依赖时自动回退旧流程。重算 `lxt2` 后得到 12 个岩点、16 条接触、3 条起始接触，8/9 为不同 ID，左右脚仍共用第 5 号。权重已从 Git 忽略；ClimbInst 的 CC BY-NC-SA 4.0 和 Ultralytics 的许可均需在分发权重前核对，本地训练产物留在 `outputs/`。
 
 ## 复现与限制
@@ -36,9 +38,11 @@
 
 ```powershell
 .venv\Scripts\python.exe -m climbvision.eval.evaluate_hold_model --weights outputs/hold_training/quick80_cpu/weights/best.pt --output outputs/hold_training/quick80_test.json
-.venv\Scripts\python.exe climbvision/eval/benchmark.py --cv --hold-model outputs/hold_training/quick80_cpu/weights/best.pt
+.venv\Scripts\python.exe climbvision/eval/benchmark.py --cv --hold-mode replace --hold-tag quick80 --hold-model outputs/hold_training/quick80_cpu/weights/best.pt
 .venv\Scripts\python.exe -m climbvision.eval.evaluate_hold_model --weights outputs/hold_training/sample300_cpu/weights/best.pt --output outputs/hold_training/sample300_test.json
-.venv\Scripts\python.exe climbvision/eval/benchmark.py --cv --hold-model outputs/hold_training/sample300_cpu/weights/best.pt
+.venv\Scripts\python.exe climbvision/eval/benchmark.py --cv --hold-mode replace --hold-tag sample300 --hold-model outputs/hold_training/sample300_cpu/weights/best.pt
+.venv\Scripts\python.exe climbvision/eval/benchmark.py --cv --hold-mode fuse --hold-model outputs/hold_training/sample300_cpu/weights/best.pt
+.venv\Scripts\python.exe climbvision/eval/stats.py
 ```
 
 第一条在 ClimbInst 的 50 张 test 图上测静态岩点，第二条在 The Way Up 的固定 test 攀爬上测自动岩点与接触。ClimbInst 按图像划分，但同一场馆/岩壁是否跨划分出现尚未逐一核验；The Way Up 只覆盖特定顶绳场景。要证明同点双脚、相邻同色岩点和起始点普遍得到改善，还需要按墙面划分的本地实例与接触真值集。
