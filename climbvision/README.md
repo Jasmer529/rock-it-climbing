@@ -55,7 +55,9 @@ App 按手机竖屏设计，底部有三个标签页：
 
 当前端到端被用岩点召回为 0.659；手部 F1 仍低于脚部，遮挡 ≥50% 的真值接触召回为 0.273。给定岩点的分数明显更高，说明岩点身份归属仍是主要误差来源。完整分项、指标一致性和旧参数对照保存在 `storage/way_up/report_full_cv.md` 与历史报告中。
 
-ClimbInst 岩点实例分割实验见 `docs/hold-recognition-experiment.md`。300 张训练图的模型在该数据集独立 test 上达到 mask AP50 0.894，但直接替换视频岩点候选后接触 F1 为 0.368；用高置信度实例辅助旧候选时为 0.380，与旧流程持平。本地 App 已安装该权重用于高置信度岩点身份辅助和点击补点建议，仍用旧颜色候选发现接触岩点。权重位于被 Git 忽略的 `models/hold_seg.pt`；其他机器未安装权重或 `ultralytics` 时自动回退旧流程。
+ClimbInst 岩点实例分割实验见 `docs/hold-recognition-experiment.md`。300 张训练图的模型在该数据集独立 test 上达到 mask AP50 0.894，但直接替换视频岩点候选后接触 F1 为 0.368（vs 颜色基线 0.380；按参与者配对的 bootstrap 95% CI [-0.043,+0.022]）；80 图直接替换为 0.372（CI [-0.036,+0.022]）；用高置信度实例辅助旧候选时为 0.380，与旧流程持平。两个直接替换的区间都包含 0，所以结论是“没有端到端提升”，不是“显著变差”。本地 App 已安装该权重用于高置信度岩点身份辅助和点击补点建议，仍用旧颜色候选发现接触岩点。权重位于被 Git 忽略的 `models/hold_seg.pt`；其他机器未安装权重或 `ultralytics` 时自动回退旧流程。
+
+复现直接替换：`benchmark.py --cv --hold-mode replace --hold-tag sample300 --hold-model outputs/hold_training/sample300_cpu/weights/best.pt`；身份辅助用 `--hold-mode fuse`；区间用 `eval/stats.py`。
 
 ### 数据集单应矩阵的问题
 

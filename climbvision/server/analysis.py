@@ -54,6 +54,7 @@ class Params:
     move_lead_ms: int = 480          # ...and to have let go this long before it reappears elsewhere
     start_window_ms: int = 500       # first visible pose must be this close to video start
     start_min_ms: int = 500          # reject a momentary keypoint while walking into frame
+    starting_contacts: bool = True   # promote a visible initial grip; False for ablation
 
     def as_dict(self):
         return dict(self.__dict__)
@@ -190,7 +191,7 @@ def still_phases(track: Track, p: Params) -> list[dict]:
         out.append({"start_ms": int(t[a]), "end_ms": end_ms, "x": float(center[0]),
                     "y": float(center[1]),
                     "observed": float(track.observed[a:b + 1].mean()), "position_uncertain": anchored})
-    start = _starting_phase(track, p)
+    start = _starting_phase(track, p) if p.starting_contacts else None
     if start is not None:
         # A starting grip may last less than min_still_ms. Join it to the
         # ordinary still phase when both describe the same initial contact.
@@ -203,7 +204,7 @@ def still_phases(track: Track, p: Params) -> list[dict]:
                 break
         else:
             out.insert(0, start)
-    elif out:
+    elif out and p.starting_contacts:
         # A long first still phase may already cover frame zero even when the
         # stricter short-start check rejects its early wobble. It is still an
         # initial placement if its first observed position is on that hold.
